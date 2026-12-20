@@ -1,0 +1,31 @@
+# Datos personales y secretos (nunca copiar al contexto Docker)
+.env
+.env.*
+!.env.example
+profile/
+inbox/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Entornos y cachés locales
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Git, IDE y documentación no necesaria en runtime
+.git/
+.gitignore
+.github/
+.DS_Store
+docs/
+tests/
+*.log

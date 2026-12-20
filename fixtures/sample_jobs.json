@@ -1,0 +1,171 @@
+[
+  {
+    "source": "fixture:greenhouse",
+    "external_id": "bs-ai-eng-01",
+    "canonical_url": "https://jobs.example.com/bending-spoons/applied-ai-engineer",
+    "dedup_key": "bending spoons|applied ai engineer|remote eu",
+    "title": "Applied AI Engineer (Agents & LLM Systems)",
+    "company": "Bending Spoons",
+    "location": "Remote (EU)",
+    "remote_type": "remote",
+    "description": "Build production AI agents, tool-calling pipelines, MCP integrations, evaluation harnesses and low-latency inference services in Python. Experience with RAG, FastAPI, structured outputs and LLM observability. Bonus: fine-tuning open-weight models (LoRA/vLLM).",
+    "salary_min": 48000,
+    "salary_max": 68000,
+    "salary_currency": "EUR",
+    "salary_is_estimated": false,
+    "kanban_status": "interesante",
+    "scoring_status": "scored",
+    "score_total": 89.5,
+    "subscores": {
+      "encaje_tecnico": 85,
+      "codigo_agentes": 95,
+      "salario_vs_actual": 95,
+      "remoto_flexibilidad": 90,
+      "crecimiento_producto": 80
+    },
+    "reasons": [
+      "Foco 100% en código Python, agentes y sistemas LLM en producción",
+      "Salario muy por encima del mínimo objetivo (48k-68k € vs 20k € de referencia)",
+      "Empresa de producto europeo con fuerte cultura de ingeniería"
+    ],
+    "risks": [
+      "Proceso de selección exigente en algoritmos y sistemas",
+      "Piden experiencia previa en inferencia a escala"
+    ],
+    "skills_missing": ["vLLM", "LoRA fine-tuning", "Eval harnesses"],
+    "verdict": "aplicar",
+    "comparison_sentence": "Salto claro frente a tu puesto actual: pasas de low-code en consultoría a ingeniería pura de agentes en empresa de producto, duplicando con creces tu salario.",
+    "scored_by_provider": "fixture"
+  },
+  {
+    "source": "fixture:lever",
+    "external_id": "typeform-ai-02",
+    "canonical_url": "https://jobs.example.com/typeform/ai-agents-engineer",
+    "dedup_key": "typeform|ai agents engineer|spain remote",
+    "title": "AI Agents Engineer",
+    "company": "Typeform",
+    "location": "Remote (Spain)",
+    "remote_type": "remote",
+    "description": "Design conversational and autonomous AI agents in Python for form generation and workflow automation. Stack: Python, FastAPI, RAG, prompt evaluation, async queues.",
+    "salary_min": 38000,
+    "salary_max": 50000,
+    "salary_currency": "EUR",
+    "salary_is_estimated": true,
+    "kanban_status": "nueva",
+    "scoring_status": "scored",
+    "score_total": 82.0,
+    "subscores": {
+      "encaje_tecnico": 85,
+      "codigo_agentes": 88,
+      "salario_vs_actual": 80,
+      "remoto_flexibilidad": 85,
+      "crecimiento_producto": 72
+    },
+    "reasons": [
+      "Rol centrado en agentes conversacionales con Python y FastAPI",
+      "Remoto en España con cultura de producto consolidada",
+      "Tus proyectos con MCP y RAG encajan directamente"
+    ],
+    "risks": [
+      "Banda salarial estimada (no publicada explícitamente)",
+      "Menor foco en fine-tuning o inferencia propia"
+    ],
+    "skills_missing": ["Async queues (Celery/Temporal)", "Prompt evaluation"],
+    "verdict": "aplicar",
+    "comparison_sentence": "Mucho mejor que tu puesto actual: mismo foco en automatización pero con Python real, producto propio y remoto completo en España.",
+    "scored_by_provider": "fixture"
+  },
+  {
+    "source": "fixture:linkedin_email",
+    "external_id": "valencia-ai-03",
+    "canonical_url": "https://jobs.example.com/valencia-tech/junior-ai-engineer",
+    "dedup_key": "valencia tech hub|ai engineer python rag|valencia",
+    "title": "AI Engineer (Python & RAG)",
+    "company": "Valencia Tech Hub",
+    "location": "Valencia, Spain (Hybrid)",
+    "remote_type": "hybrid",
+    "description": "Desarrollo de asistentes internos con Python, RAG sobre documentación corporativa, Azure OpenAI y despliegue de APIs con FastAPI y Docker.",
+    "salary_min": 30000,
+    "salary_max": 36000,
+    "salary_currency": "EUR",
+    "salary_is_estimated": false,
+    "kanban_status": "nueva",
+    "scoring_status": "scored",
+    "score_total": 72.5,
+    "subscores": {
+      "encaje_tecnico": 88,
+      "codigo_agentes": 75,
+      "salario_vs_actual": 68,
+      "remoto_flexibilidad": 60,
+      "crecimiento_producto": 70
+    },
+    "reasons": [
+      "Aprovecha tu experiencia en Azure y tus proyectos Python/RAG",
+      "Alcanza tu mínimo salarial objetivo de 30.000 € en Valencia",
+      "Transición directa desde low-code hacia desarrollo Python"
+    ],
+    "risks": [
+      "Formato híbrido en Valencia (requiere desplazamiento a oficina)",
+      "Techo salarial más cercano a corto plazo"
+    ],
+    "skills_missing": ["Docker en producción", "Pytest avanzado"],
+    "verdict": "guardar",
+    "comparison_sentence": "Mejor que tu puesto actual por salario y paso a Python, aunque el formato híbrido limita la flexibilidad.",
+    "scored_by_provider": "fixture"
+  },
+  {
+    "source": "fixture:remoteok",
+    "external_id": "rok-llm-04",
+    "canonical_url": "https://jobs.example.com/remoteok/llm-inference-engineer",
+    "dedup_key": "eu cloud ai|llm inference & fine-tuning engineer|remote eu",
+    "title": "LLM Inference & Fine-Tuning Engineer",
+    "company": "EU Cloud AI",
+    "location": "Remote (EU)",
+    "remote_type": "remote",
+    "description": "Optimize open-weight LLM inference using vLLM, TensorRT-LLM and quantization. Fine-tune domain models with LoRA/QLoRA and build evaluation benchmarks.",
+    "salary_min": null,
+    "salary_max": null,
+    "salary_currency": "EUR",
+    "salary_is_estimated": false,
+    "kanban_status": "nueva",
+    "scoring_status": "pending_score"
+  },
+  {
+    "source": "fixture:adzuna",
+    "external_id": "adz-bodyshop-05",
+    "canonical_url": "https://jobs.example.com/consultora-generica/power-platform-dev",
+    "dedup_key": "consultora generica sl|desarrollador power platform|valencia",
+    "title": "Desarrollador Power Platform / Copilot Studio",
+    "company": "Consultora Genérica SL",
+    "location": "Valencia (Presencial)",
+    "remote_type": "onsite",
+    "description": "Proyecto en cliente bancario para mantenimiento de flujos Power Automate y bots Copilot Studio. 100% presencial en oficinas del cliente.",
+    "salary_min": 22000,
+    "salary_max": 25000,
+    "salary_currency": "EUR",
+    "salary_is_estimated": false,
+    "kanban_status": "descartada",
+    "scoring_status": "scored",
+    "score_total": 31.0,
+    "subscores": {
+      "encaje_tecnico": 70,
+      "codigo_agentes": 15,
+      "salario_vs_actual": 25,
+      "remoto_flexibilidad": 10,
+      "crecimiento_producto": 20
+    },
+    "reasons": [
+      "Encaje directo con tu stack actual de Power Platform",
+      "Apenas mejora salario y sigue siendo 100% low-code",
+      "Presencialidad completa en cliente externo"
+    ],
+    "risks": [
+      "Estancamiento en low-code sin crecimiento hacia Python ni producto",
+      "Salario por debajo de tu mínimo de 30.000 €"
+    ],
+    "skills_missing": [],
+    "verdict": "descartar",
+    "comparison_sentence": "Peor o igual que tu puesto actual: más presencialidad y el mismo trabajo low-code sin salto salarial real.",
+    "scored_by_provider": "fixture"
+  }
+]

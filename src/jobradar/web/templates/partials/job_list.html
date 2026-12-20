@@ -1,0 +1,133 @@
+<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 mb-3">
+  <div>
+    Mostrando <span class="text-slate-200 font-mono">{{ jobs|length }}</span> de
+    <span class="text-slate-200 font-mono">{{ total_jobs }}</span> ofertas
+    {% if total_pages is defined and total_pages > 1 %}
+    · página <span class="font-mono text-slate-200">{{ page }}</span> / <span class="font-mono">{{ total_pages }}</span>
+    {% endif %}
+  </div>
+  {% if total_pages is defined and total_pages > 1 %}
+  <div class="flex items-center gap-2">
+    {% if prev_qs %}
+    <button type="button" hx-get="/jobs/partial?{{ prev_qs }}" hx-target="#jobs-container"
+            class="px-2.5 py-1 rounded bg-panel border border-borderSubtle text-slate-300 hover:text-white hover:bg-panelHover transition">
+      &larr; Anterior
+    </button>
+    {% endif %}
+    {% if next_qs %}
+    <button type="button" hx-get="/jobs/partial?{{ next_qs }}" hx-target="#jobs-container"
+            class="px-2.5 py-1 rounded bg-panel border border-borderSubtle text-slate-300 hover:text-white hover:bg-panelHover transition">
+      Siguiente &rarr;
+    </button>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+<div class="grid gap-3">
+  {% for job in jobs %}
+  <article class="bg-panel border border-borderSubtle rounded-lg p-4 hover:bg-panelHover transition">
+    <div class="flex items-start justify-between gap-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <a href="/jobs/{{ job.id }}" class="text-base font-medium text-slate-100 hover:text-emerald-400 transition">
+            {{ job.title }}
+          </a>
+          <select name="kanban_status"
+                  aria-label="Cambiar estado kanban de {{ job.title }}"
+                  hx-post="/jobs/{{ job.id }}/kanban"
+                  hx-trigger="change"
+                  hx-swap="none"
+                  class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700/70 focus:outline-none focus:border-emerald-500">
+            {% for st in kanban_states %}
+            <option value="{{ st }}" {% if job.kanban_status == st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+          </select>
+          {% if job.verdict %}
+          <span class="text-xs font-mono px-2 py-0.5 rounded
+            {% if job.verdict == 'aplicar' %}bg-emerald-950/80 text-emerald-300 border border-emerald-800/70
+            {% elif job.verdict == 'guardar' %}bg-amber-950/70 text-amber-300 border border-amber-800/70
+            {% else %}bg-slate-800 text-slate-400 border border-slate-700{% endif %}">
+            {{ job.verdict }}
+          </span>
+          {% endif %}
+          {% if job.scored_by_provider %}
+          <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">
+            via {{ job.scored_by_provider }}
+          </span>
+          {% endif %}
+          {% if job.scoring_status == 'filtered_out' %}
+          <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/60">
+            filtrada
+          </span>
+          {% endif %}
+        </div>
+        <p class="text-sm text-slate-400 mt-1">
+          <span class="text-slate-200 font-medium">{{ job.company }}</span>
+          · {{ job.location }}
+          · <span class="font-mono text-xs">{{ job.remote_type }}</span>
+          · <span class="font-mono text-xs">{{ job.source }}</span>
+          {% if job.age_days is not none %}
+          · <span class="font-mono text-xs text-slate-400" title="{{ job.effective_date.strftime('%Y-%m-%d') if job.effective_date else '' }}">
+              {% if job.age_days == 0 %}hoy{% else %}hace {{ job.age_days }}d{% endif %}
+            </span>
+          {% endif %}
+          {% if job.salary_min %}
+          · <span class="text-slate-300">{{ job.salary_min // 1000 }}k{% if job.salary_max %}-{{ job.salary_max // 1000 }}k{% endif %} {{ job.salary_currency }}</span>
+            {% if job.salary_is_estimated %}<span class="text-[11px] text-amber-400/90">(Estimado)</span>{% endif %}
+          {% endif %}
+        </p>
+        {% if job.scoring_status == 'filtered_out' and job.prefilter_reason %}
+        <p class="text-xs text-amber-300/80 mt-1.5">
+          Motivo prefiltro: {{ job.prefilter_reason }}
+        </p>
+        {% endif %}
+        {% if job.comparison_sentence %}
+        <p class="text-sm text-slate-300 mt-2 border-l-2 border-emerald-500/40 pl-3">
+          {{ job.comparison_sentence }}
+        </p>
+        {% endif %}
+      </div>
+
+      <div class="shrink-0 text-right">
+        {% if job.score_total is not none %}
+        <div class="text-2xl font-mono font-semibold
+          {% if job.score_total >= 80 %}text-emerald-400
+          {% elif job.score_total >= 60 %}text-amber-300
+          {% else %}text-slate-400{% endif %}">
+          {{ "%.0f"|format(job.score_total) }}
+        </div>
+        <div class="text-[11px] font-mono text-slate-500">/ 100</div>
+        {% else %}
+        <span class="text-xs font-mono px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700">
+          {{ job.scoring_status }}
+        </span>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+  {% else %}
+  <div class="bg-panel border border-borderSubtle rounded-lg p-8 text-center text-slate-400">
+    No hay ofertas que coincidan con estos filtros.
+  </div>
+  {% endfor %}
+</div>
+
+{% if total_pages is defined and total_pages > 1 %}
+<div class="flex items-center justify-between text-xs text-slate-400 mt-4 pt-3 border-t border-borderSubtle">
+  <span>Página <span class="font-mono text-slate-200">{{ page }}</span> de <span class="font-mono">{{ total_pages }}</span></span>
+  <div class="flex items-center gap-2">
+    {% if prev_qs %}
+    <button type="button" hx-get="/jobs/partial?{{ prev_qs }}" hx-target="#jobs-container"
+            class="px-3 py-1.5 rounded bg-panel border border-borderSubtle text-slate-300 hover:text-white hover:bg-panelHover transition">
+      &larr; Anterior
+    </button>
+    {% endif %}
+    {% if next_qs %}
+    <button type="button" hx-get="/jobs/partial?{{ next_qs }}" hx-target="#jobs-container"
+            class="px-3 py-1.5 rounded bg-panel border border-borderSubtle text-slate-300 hover:text-white hover:bg-panelHover transition">
+      Siguiente &rarr;
+    </button>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

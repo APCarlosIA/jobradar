@@ -1,0 +1,355 @@
+"""Tests de rutas web, HTMX, kanban, gaps, entrada manual y scheduler seguro."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, UTC
+
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from jobradar.db import get_engine, get_session_factory, init_db
+from jobradar.fixtures_loader import load_sample_fixtures_if_empty
+from jobradar.models import Job
+from jobradar.scoring.providers.agy_cli import AgyCliProvider
+from jobradar.scoring.providers.gemini_api import GeminiApiProvider
+from jobradar.web.app import create_app
+from jobradar.web.scheduler import get_scheduled_provider
+
+
+def test_fixtures_load_is_idempotent(tmp_path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'test.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    with factory() as db:
+        first = load_sample_fixtures_if_empty(db)
+        second = load_sample_fixtures_if_empty(db)
+        total = db.scalar(select(func.count(Job.id)))
+
+    assert first == 5
+    assert second == 0
+    assert total == 5
+    get_engine(db_url).dispose()
+
+
+def test_scheduler_never_uses_agy_cli_provider() -> None:
+    provider = get_scheduled_provider()
+    assert isinstance(provider, GeminiApiProvider)
+    assert not isinstance(provider, AgyCliProvider)
+
+
+def test_full_web_flows_with_fixtures(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'web.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        assert client.get("/health").json() == {"status": "ok"}
+
+        r_dash = client.get("/")
+        assert r_dash.status_code == 200
+        assert "Bending Spoons" in r_dash.text
+
+        # Filtro HTMX parcial
+        r_partial = client.get("/jobs/partial?q=Bending")
+        assert r_partial.status_code == 200
+        assert "Bending Spoons" in r_partial.text
+        assert "Typeform" not in r_partial.text
+
+        # Detalle y cambio kanban + notas
+        r_detail = client.get("/jobs/1")
+        assert r_detail.status_code == 200
+        assert "vLLM" in r_detail.text
+
+        r_status = client.post(
+            "/jobs/1/status",
+            data={"kanban_status": "aplicada", "notes": "CV enviado hoy"},
+            follow_redirects=True,
+        )
+        assert r_status.status_code == 200
+        assert "CV enviado hoy" in r_status.text
+
+        # Vista Gaps
+        r_gaps = client.get("/gaps")
+        assert r_gaps.status_code == 200
+        assert "vLLM" in r_gaps.text
+
+        # Entrada manual
+        r_manual_get = client.get("/manual")
+        assert r_manual_get.status_code == 200
+        r_manual_post = client.post(
+            "/manual",
+            data={
+                "title": "Senior AI Agents Engineer",
+                "company": "TestProduct",
+                "location": "Remote (EU)",
+                "description": "Python, MCP and RAG systems.",
+            },
+            follow_redirects=True,
+        )
+        assert r_manual_post.status_code == 200
+        assert "TestProduct" in r_manual_post.text
+
+        # Validación de doc_type inválido
+        r_bad_doc = client.post(
+            "/jobs/1/generate",
+            data={"doc_type": "invalid", "provider_name": "gemini"},
+        )
+        assert r_bad_doc.status_code == 400
+
+        # Patrón PRG en /actions/score
+        r_score = client.post(
+            "/actions/score",
+            data={"provider_name": "gemini"},
+            follow_redirects=False,
+        )
+        assert r_score.status_code == 303
+        assert r_score.headers["location"].startswith("/?msg=")
+
+        # Filtro por veredicto funciona en /jobs/partial
+        r_verdict = client.get("/jobs/partial?verdict=aplicar")
+        assert r_verdict.status_code == 200
+        assert "Bending Spoons" in r_verdict.text
+        assert "Consultora Genérica" not in r_verdict.text
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+
+def test_web_max_days_filter(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'web_age.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        factory = get_session_factory(db_url)
+        now = datetime.now(UTC)
+        with factory() as db:
+            db.add_all(
+                [
+                    Job(
+                        source="remoteok",
+                        dedup_key="recentco|ai engineer|remote eu",
+                        title="AI Engineer Recent",
+                        company="RecentCo",
+                        location="Remote (EU)",
+                        remote_type="remote",
+                        description="Python & Agents",
+                        scoring_status="pending_score",
+                        posted_at=now - timedelta(days=5),
+                    ),
+                    Job(
+                        source="remoteok",
+                        dedup_key="midco|ai engineer|remote eu",
+                        title="AI Engineer 20d",
+                        company="MidAgeCo",
+                        location="Remote (EU)",
+                        remote_type="remote",
+                        description="Python & Agents",
+                        scoring_status="pending_score",
+                        posted_at=now - timedelta(days=20),
+                    ),
+                    Job(
+                        source="remoteok",
+                        dedup_key="oldco|ai engineer|remote eu",
+                        title="AI Engineer Old",
+                        company="AncientCo",
+                        location="Remote (EU)",
+                        remote_type="remote",
+                        description="Python & Agents",
+                        scoring_status="pending_score",
+                        posted_at=now - timedelta(days=45),
+                    ),
+                ]
+            )
+            db.commit()
+
+        # Por defecto: máx. 30 días -> incluye 5d y 20d, excluye 45d
+        r_default = client.get("/")
+        assert r_default.status_code == 200
+        assert "RecentCo" in r_default.text
+        assert "MidAgeCo" in r_default.text
+        assert "AncientCo" not in r_default.text
+
+        # Máx. 7 días -> solo 5d
+        r_7d = client.get("/jobs/partial?max_days=7")
+        assert r_7d.status_code == 200
+        assert "RecentCo" in r_7d.text
+        assert "MidAgeCo" not in r_7d.text
+        assert "AncientCo" not in r_7d.text
+
+        # Cualquier fecha -> incluye todas
+        r_all = client.get("/jobs/partial?max_days=all")
+        assert r_all.status_code == 200
+        assert "RecentCo" in r_all.text
+        assert "MidAgeCo" in r_all.text
+        assert "AncientCo" in r_all.text
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+
+def test_web_pagination_sort_source_filter_prg_kanban_and_doc_download(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'web_t6.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+    import jobradar.web.routes as routes_mod
+    from jobradar.models import GeneratedDoc
+    from jobradar.scoring.providers.base import LLMProvider
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    class _FakeGenProvider(LLMProvider):
+        name = "fake"
+
+        def score_batch(self, prompt: str):
+            return []
+
+        def generate_text(self, prompt: str) -> str:
+            return "# Carta\n\nTexto honesto."
+
+    monkeypatch.setattr(routes_mod, "get_provider", lambda _name=None: _FakeGenProvider())
+
+    app = create_app()
+    with TestClient(app) as client:
+        # Dashboard incluye select de fuente y select de ordenación
+        r_dash = client.get("/")
+        assert 'name="source"' in r_dash.text
+        assert 'name="sort"' in r_dash.text
+
+        # Paginación real: per_page=2 devuelve solo 2 artículos pero muestra el total (5)
+        r_p1 = client.get("/jobs/partial?per_page=2&page=1")
+        assert r_p1.status_code == 200
+        assert r_p1.text.count("<article") == 2
+        assert "5" in r_p1.text
+
+        r_p2 = client.get("/jobs/partial?per_page=2&page=2")
+        assert r_p2.status_code == 200
+        assert r_p2.text.count("<article") == 2
+
+        # page > total_pages se acota a la última página en vez de devolver vacío (A-06)
+        r_p99 = client.get("/jobs/partial?per_page=2&page=99")
+        assert r_p99.status_code == 200
+        assert r_p99.text.count("<article") == 1
+
+        # Middleware anti-CSRF bloquea POST cross-origin y añade cabeceras de seguridad (A-04, A-16)
+        assert r_dash.headers.get("x-content-type-options") == "nosniff"
+        assert r_dash.headers.get("x-frame-options") == "DENY"
+        r_csrf = client.post(
+            "/jobs/1/kanban",
+            data={"kanban_status": "descartada"},
+            headers={"Origin": "https://evil.example.com"},
+        )
+        assert r_csrf.status_code == 403
+
+        # Ordenación por salario
+        r_sal = client.get("/jobs/partial?sort=salary")
+        assert r_sal.status_code == 200
+
+        # Cambio rápido de kanban desde tarjeta
+        r_kb = client.post("/jobs/1/kanban", data={"kanban_status": "interesante"}, headers={"HX-Request": "true"})
+        assert r_kb.status_code == 200
+        r_det = client.get("/jobs/1")
+        assert 'value="interesante" selected' in r_det.text
+
+        # PRG (303) en POST /jobs/1/generate + descarga .md
+        r_gen = client.post(
+            "/jobs/1/generate",
+            data={"doc_type": "gap_plan", "provider_name": "gemini"},
+            follow_redirects=False,
+        )
+        assert r_gen.status_code == 303
+        assert r_gen.headers["location"].startswith("/jobs/1")
+
+        factory = get_session_factory(db_url)
+        with factory() as db:
+            doc = db.query(GeneratedDoc).filter_by(job_id=1).first()
+            assert doc is not None
+            doc_id = doc.id
+
+        r_dl = client.get(f"/jobs/1/docs/{doc_id}/download")
+        assert r_dl.status_code == 200
+        assert "text/markdown" in r_dl.headers["content-type"]
+        assert "Texto honesto." in r_dl.text
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+
+def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'sched.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    import jobradar.db as db_mod
+    import jobradar.web.scheduler as sched_mod
+    from jobradar.models import JobScoreOutput, SubScoresSchema
+    from jobradar.sources.base import RawJob
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    init_db(db_url)
+
+    class _FakeSource:
+        name = "fake_sched"
+
+        def fetch(self):
+            return [
+                RawJob(
+                    source="fake_sched",
+                    title="Applied AI Engineer",
+                    company="SchedCo",
+                    location="Remote (EU)",
+                    remote_type="remote",
+                    url="https://jobs.example.com/sched-1",
+                    description="Python, LLM, RAG, MCP agents.",
+                )
+            ]
+
+    monkeypatch.setattr("jobradar.ingestion.pipeline.get_default_sources", lambda: [_FakeSource()])
+
+    class _FakeGemini(GeminiApiProvider):
+        def score_batch(self, prompt: str):
+            return [
+                JobScoreOutput(
+                    job_id=1,
+                    score_total=82,
+                    subpuntuaciones=SubScoresSchema(
+                        encaje_tecnico=82,
+                        codigo_agentes=85,
+                        salario_vs_actual=80,
+                        remoto_flexibilidad=90,
+                        crecimiento_producto=80,
+                    ),
+                    razones=["Encaje fuerte"],
+                    riesgos=[],
+                    skills_que_faltan=[],
+                    veredicto="aplicar",
+                    comparacion_actual="Mejor que el puesto actual.",
+                )
+            ]
+
+    monkeypatch.setattr(sched_mod, "get_scheduled_provider", lambda: _FakeGemini(api_key="fake"))
+    sched_mod.run_scheduled_refresh()
+
+    factory = get_session_factory(db_url)
+    with factory() as db:
+        job = db.query(Job).filter_by(company="SchedCo").first()
+        assert job is not None
+        assert job.scoring_status == "scored"
+        assert job.scored_by_provider == "gemini"
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None

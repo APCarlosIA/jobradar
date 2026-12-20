@@ -1,0 +1,562 @@
+"""Rutas HTTP y HTMX de Job Radar."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, UTC
+import math
+from urllib.parse import quote_plus, urlencode
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import desc, func, or_, select
+from sqlalchemy.orm import Session
+
+from jobradar.config import get_settings
+from jobradar.db import get_db
+from jobradar.generation.projects import generate_project_proposals, get_top_jobs_and_gaps
+from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
+from jobradar.ingestion.dedup import ingest_jobs
+from jobradar.ingestion.pipeline import run_ingestion
+from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
+from jobradar.profile.builder import build_profile_summary
+from jobradar.profile.preferences import load_preferences
+from jobradar.scoring.prefilter import run_prefilter
+from jobradar.scoring.providers import get_provider
+from jobradar.scoring.providers.base import ProviderError
+from jobradar.scoring.scorer import recalculate_stored_scores, score_pending_jobs
+from jobradar.sources.manual import build_manual_job
+
+router = APIRouter()
+
+
+def _query_filtered_jobs(
+    db: Session,
+    q: str = "",
+    source: str = "",
+    location: str = "",
+    remote_type: str = "",
+    min_score: str = "",
+    kanban_status: str = "",
+    verdict: str = "",
+    include_filtered: str = "",
+    max_days: str = "30",
+    sort: str = "score",
+    page: int = 1,
+    per_page: int = 50,
+) -> tuple[list[Job], int]:
+    stmt = select(Job)
+    if include_filtered.strip() != "1":
+        stmt = stmt.where(
+            or_(
+                Job.scoring_status != "filtered_out",
+                Job.kanban_status.in_(("interesante", "aplicada", "entrevista")),
+            )
+        )
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(Job.title.ilike(like), Job.company.ilike(like), Job.description.ilike(like))
+        )
+    if source.strip():
+        stmt = stmt.where(Job.source.ilike(f"%{source.strip()}%"))
+    if location.strip():
+        stmt = stmt.where(Job.location.ilike(f"%{location.strip()}%"))
+    if remote_type.strip():
+        stmt = stmt.where(Job.remote_type == remote_type.strip())
+    if kanban_status.strip():
+        stmt = stmt.where(Job.kanban_status == kanban_status.strip())
+    if verdict.strip():
+        stmt = stmt.where(Job.verdict == verdict.strip())
+    if min_score.strip():
+        try:
+            threshold = float(min_score)
+            stmt = stmt.where(Job.score_total >= threshold)
+        except ValueError:
+            pass
+    max_days_clean = max_days.strip().lower()
+    if max_days_clean and max_days_clean != "all":
+        try:
+            days = int(max_days_clean)
+            if days > 0:
+                cutoff = (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
+                stmt = stmt.where(
+                    or_(
+                        (Job.posted_at.is_not(None)) & (Job.posted_at >= cutoff),
+                        (Job.posted_at.is_(None)) & (Job.fetched_at >= cutoff),
+                    )
+                )
+        except ValueError:
+            pass
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+
+    sort_clean = sort.strip().lower()
+    if sort_clean == "recent":
+        stmt = stmt.order_by(desc(func.coalesce(Job.posted_at, Job.fetched_at)), desc(Job.score_total))
+    elif sort_clean == "salary":
+        stmt = stmt.order_by(desc(func.coalesce(Job.salary_max, Job.salary_min)), desc(Job.score_total))
+    else:
+        stmt = stmt.order_by(desc(Job.score_total), desc(Job.fetched_at))
+
+    safe_per_page = max(1, min(200, per_page))
+    total_pages = max(1, math.ceil(total / safe_per_page)) if total else 1
+    safe_page = max(1, min(page, total_pages))
+    stmt = stmt.limit(safe_per_page).offset((safe_page - 1) * safe_per_page)
+    return list(db.scalars(stmt).all()), int(total)
+
+
+def _pagination_context(filters: dict[str, str], total: int, page: int, per_page: int) -> dict:
+    safe_per_page = max(1, min(200, per_page))
+    total_pages = max(1, math.ceil(total / safe_per_page)) if total else 1
+    safe_page = max(1, min(page, total_pages))
+
+    def _page_qs(target_page: int) -> str:
+        params = {k: v for k, v in filters.items() if v}
+        params["page"] = str(target_page)
+        params["per_page"] = str(safe_per_page)
+        return urlencode(params)
+
+    return {
+        "page": safe_page,
+        "per_page": safe_per_page,
+        "total_pages": total_pages,
+        "prev_qs": _page_qs(safe_page - 1) if safe_page > 1 else None,
+        "next_qs": _page_qs(safe_page + 1) if safe_page < total_pages else None,
+    }
+
+
+def _get_status_context(db: Session) -> dict:
+    settings = get_settings()
+    recent_runs = list(db.scalars(select(SourceRun).order_by(desc(SourceRun.id)).limit(10)).all())
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    usages = list(db.scalars(select(LlmUsage).where(LlmUsage.usage_date == today)).all())
+    pending_count = (
+        db.scalar(select(func.count(Job.id)).where(Job.scoring_status == "pending_score")) or 0
+    )
+    sources_list = sorted(s for s in db.scalars(select(Job.source).distinct()).all() if s)
+    return {
+        "recent_runs": recent_runs,
+        "usages": usages,
+        "pending_count": pending_count,
+        "sources_list": sources_list,
+        "kanban_states": KANBAN_STATES,
+        "default_provider": settings.default_llm_provider,
+    }
+
+
+@router.get("/health")
+def health() -> dict[str, str]:
+    """Comprobación de salud del servidor."""
+    return {"status": "ok"}
+
+
+@router.get("/", response_class=HTMLResponse)
+def dashboard(
+    request: Request,
+    q: str = "",
+    source: str = "",
+    location: str = "",
+    remote_type: str = "",
+    min_score: str = "",
+    kanban_status: str = "",
+    verdict: str = "",
+    include_filtered: str = "",
+    max_days: str = "30",
+    sort: str = "score",
+    page: int = 1,
+    per_page: int = 50,
+    msg: str = "",
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    jobs, total = _query_filtered_jobs(
+        db,
+        q,
+        source,
+        location,
+        remote_type,
+        min_score,
+        kanban_status,
+        verdict,
+        include_filtered,
+        max_days,
+        sort,
+        page,
+        per_page,
+    )
+    filters = {
+        "q": q,
+        "source": source,
+        "location": location,
+        "remote_type": remote_type,
+        "min_score": min_score,
+        "kanban_status": kanban_status,
+        "verdict": verdict,
+        "include_filtered": include_filtered,
+        "max_days": max_days,
+        "sort": sort,
+    }
+    ctx = _get_status_context(db)
+    ctx.update(
+        {
+            "jobs": jobs,
+            "total_jobs": total,
+            "banner_message": msg or None,
+            "filters": filters,
+            **_pagination_context(filters, total, page, per_page),
+        }
+    )
+    return request.app.state.templates.TemplateResponse(request, "dashboard.html", ctx)
+
+
+@router.get("/jobs/partial", response_class=HTMLResponse)
+def jobs_partial(
+    request: Request,
+    q: str = "",
+    source: str = "",
+    location: str = "",
+    remote_type: str = "",
+    min_score: str = "",
+    kanban_status: str = "",
+    verdict: str = "",
+    include_filtered: str = "",
+    max_days: str = "30",
+    sort: str = "score",
+    page: int = 1,
+    per_page: int = 50,
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    jobs, total = _query_filtered_jobs(
+        db,
+        q,
+        source,
+        location,
+        remote_type,
+        min_score,
+        kanban_status,
+        verdict,
+        include_filtered,
+        max_days,
+        sort,
+        page,
+        per_page,
+    )
+    filters = {
+        "q": q,
+        "source": source,
+        "location": location,
+        "remote_type": remote_type,
+        "min_score": min_score,
+        "kanban_status": kanban_status,
+        "verdict": verdict,
+        "include_filtered": include_filtered,
+        "max_days": max_days,
+        "sort": sort,
+    }
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "partials/job_list.html",
+        {
+            "jobs": jobs,
+            "total_jobs": total,
+            "kanban_states": KANBAN_STATES,
+            **_pagination_context(filters, total, page, per_page),
+        },
+    )
+
+
+@router.post("/actions/refresh")
+def action_refresh(db: Session = Depends(get_db)) -> RedirectResponse:
+    runs = run_ingestion(db)
+    prefs = load_preferences()
+    passed, filtered = run_prefilter(db, prefs)
+    inserted_total = sum(r.inserted_count for r in runs)
+    errors = [r for r in runs if r.status == "error"]
+    msg = (
+        f"Fuentes actualizadas: {inserted_total} ofertas nuevas "
+        f"({passed} listas para puntuar, {filtered} filtradas por reglas)."
+    )
+    if errors:
+        msg += f" Errores en {len(errors)} fuente(s): " + ", ".join(r.source_name for r in errors)
+    return RedirectResponse(url=f"/?msg={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/actions/score")
+def action_score(
+    provider_name: str = Form("gemini"),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    prefs = load_preferences()
+    run_prefilter(db, prefs, recheck_existing=True)
+    recalculate_stored_scores(db, prefs)
+    summary = build_profile_summary()
+    provider = get_provider(provider_name)
+    scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    usage = db.scalar(
+        select(LlmUsage).where(LlmUsage.provider == provider.name, LlmUsage.usage_date == today).limit(1)
+    )
+    remaining_pending = (
+        db.scalar(select(func.count(Job.id)).where(Job.scoring_status == "pending_score")) or 0
+    )
+    msg = f"Puntuación con '{provider.name}': {scored} ofertas evaluadas."
+    if remaining_pending > 0:
+        msg += f" Quedan {remaining_pending} ofertas pendientes para el siguiente lote."
+    if usage and usage.last_error:
+        msg += f" Aviso: {usage.last_error}"
+        if usage.quota_reset_info:
+            msg += f" (Reset: {usage.quota_reset_info})"
+
+    return RedirectResponse(url=f"/?msg={quote_plus(msg)}", status_code=303)
+
+
+@router.get("/jobs/{job_id}", response_class=HTMLResponse)
+def job_detail(
+    request: Request,
+    job_id: int,
+    msg: str = "",
+    err: str = "",
+    provider: str = "",
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+    docs = list(
+        db.scalars(
+            select(GeneratedDoc).where(GeneratedDoc.job_id == job_id).order_by(desc(GeneratedDoc.id))
+        ).all()
+    )
+    settings = get_settings()
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "job_detail.html",
+        {
+            "job": job,
+            "docs": docs,
+            "kanban_states": KANBAN_STATES,
+            "default_provider": provider or settings.default_llm_provider,
+            "banner_message": msg or None,
+            "gen_error": err or None,
+        },
+    )
+
+
+@router.post("/jobs/{job_id}/kanban")
+def quick_update_job_kanban(
+    request: Request,
+    job_id: int,
+    kanban_status: str = Form(...),
+    db: Session = Depends(get_db),
+) -> Response:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+    if kanban_status not in KANBAN_STATES:
+        raise HTTPException(status_code=400, detail="Estado kanban no válido")
+    job.kanban_status = kanban_status
+    db.commit()
+    if request.headers.get("HX-Request"):
+        return Response(status_code=200)
+    return RedirectResponse(url="/", status_code=303)
+
+
+@router.post("/jobs/{job_id}/status")
+def update_job_status(
+    job_id: int,
+    kanban_status: str = Form(...),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+    if kanban_status in KANBAN_STATES:
+        job.kanban_status = kanban_status
+    job.notes = notes
+    db.commit()
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
+@router.post("/jobs/{job_id}/generate")
+def generate_job_doc(
+    job_id: int,
+    doc_type: str = Form(...),
+    provider_name: str = Form("gemini"),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+
+    if doc_type not in VALID_DOC_TYPES:
+        raise HTTPException(status_code=400, detail=f"Tipo de documento no válido: {doc_type}")
+
+    try:
+        provider = get_provider(provider_name)
+        summary = build_profile_summary()
+        generate_document(db, job=job, doc_type=doc_type, provider=provider, summary=summary)
+        return RedirectResponse(
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Documento generado correctamente.')}",
+            status_code=303,
+        )
+    except ProviderError as exc:
+        return RedirectResponse(
+            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
+
+
+@router.get("/jobs/{job_id}/docs/{doc_id}/download")
+def download_job_doc(
+    job_id: int,
+    doc_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    doc = db.get(GeneratedDoc, doc_id)
+    if doc is None or doc.job_id != job_id:
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
+    filename = f"job-{job_id}-{doc.doc_type}-{doc.id}.md"
+    return Response(
+        content=doc.content_md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/manual", response_class=HTMLResponse)
+def manual_form(request: Request) -> HTMLResponse:
+    return request.app.state.templates.TemplateResponse(request, "manual.html", {"error": None})
+
+
+@router.post("/manual", response_model=None)
+def manual_submit(
+    request: Request,
+    title: str = Form(""),
+    company: str = Form(""),
+    location: str = Form("Valencia / Remoto"),
+    url: str = Form(""),
+    description: str = Form(""),
+    db: Session = Depends(get_db),
+) -> HTMLResponse | RedirectResponse:
+    try:
+        raw = build_manual_job(
+            title=title,
+            company=company,
+            location=location,
+            url=url or None,
+            description=description,
+        )
+        ingest_jobs(db, [raw])
+        run_prefilter(db, load_preferences())
+        return RedirectResponse(url="/", status_code=303)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        return request.app.state.templates.TemplateResponse(
+            request, "manual.html", {"error": str(exc)}
+        )
+
+
+def _build_gaps_context(
+    db: Session,
+    status_filter: str = "",
+    msg: str = "",
+    gen_error: str | None = None,
+    selected_provider: str | None = None,
+) -> dict:
+    top_jobs, ranked = get_top_jobs_and_gaps(db)
+    all_proposals = list(
+        db.scalars(select(ProjectProposal).order_by(desc(ProjectProposal.id))).all()
+    )
+    status_clean = status_filter.strip()
+    if status_clean in PROJECT_STATUSES:
+        proposals = [p for p in all_proposals if p.status == status_clean]
+    else:
+        status_clean = ""
+        proposals = all_proposals
+
+    counts = {st: sum(1 for p in all_proposals if p.status == st) for st in PROJECT_STATUSES}
+    counts["all"] = len(all_proposals)
+
+    settings = get_settings()
+    return {
+        "ranked_gaps": ranked,
+        "analyzed_jobs": len(top_jobs),
+        "proposals": proposals,
+        "proposal_counts": counts,
+        "project_statuses": PROJECT_STATUSES,
+        "status_filter": status_clean,
+        "default_provider": selected_provider or settings.default_llm_provider,
+        "banner_message": msg or None,
+        "gen_error": gen_error,
+    }
+
+
+@router.get("/gaps", response_class=HTMLResponse)
+def gaps_view(
+    request: Request,
+    status: str = "",
+    msg: str = "",
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    ctx = _build_gaps_context(db, status_filter=status, msg=msg)
+    return request.app.state.templates.TemplateResponse(request, "gaps.html", ctx)
+
+
+@router.post("/gaps/projects/generate", response_model=None)
+def generate_gap_projects(
+    request: Request,
+    provider_name: str = Form("gemini"),
+    count: int = Form(3),
+    focus_skills: list[str] = Form(default=[]),
+    custom_goal: str = Form(""),
+    db: Session = Depends(get_db),
+) -> HTMLResponse | RedirectResponse:
+    try:
+        provider = get_provider(provider_name)
+        summary = build_profile_summary()
+        created = generate_project_proposals(
+            db,
+            provider=provider,
+            summary=summary,
+            count=count,
+            focus_skills=focus_skills,
+            custom_goal=custom_goal,
+        )
+        msg = f"Generadas {len(created)} propuestas de proyectos personales con '{provider.name}'."
+        return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
+    except (ProviderError, ValueError) as exc:
+        ctx = _build_gaps_context(
+            db,
+            gen_error=str(exc),
+            selected_provider=provider_name,
+        )
+        return request.app.state.templates.TemplateResponse(request, "gaps.html", ctx)
+
+
+@router.post("/gaps/projects/{proposal_id}/status")
+def update_project_proposal_status(
+    proposal_id: int,
+    status: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    proposal = db.get(ProjectProposal, proposal_id)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Propuesta de proyecto no encontrada")
+    if status in PROJECT_STATUSES:
+        proposal.status = status
+        db.commit()
+    return RedirectResponse(url="/gaps", status_code=303)
+
+
+@router.post("/gaps/projects/{proposal_id}/delete")
+def delete_project_proposal(
+    proposal_id: int,
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    proposal = db.get(ProjectProposal, proposal_id)
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Propuesta de proyecto no encontrada")
+    db.delete(proposal)
+    db.commit()
+    return RedirectResponse(url="/gaps", status_code=303)

@@ -1,0 +1,263 @@
+"""Tests TDD para los proveedores LLM (AgyCliProvider, GeminiApiProvider, GroqProvider)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from jobradar.db import get_engine, get_session_factory, init_db
+from jobradar.models import Job
+from jobradar.profile.builder import ProfileSummary
+from jobradar.profile.preferences import Preferences
+from jobradar.scoring.providers.agy_cli import AgyCliProvider
+from jobradar.scoring.providers.base import QuotaExhaustedError
+from jobradar.scoring.providers.gemini_api import GeminiApiProvider
+from jobradar.scoring.providers.groq_api import GroqProvider
+from jobradar.scoring.scorer import score_pending_jobs
+
+
+def test_agy_cli_provider_parses_json_and_uses_exact_command(monkeypatch) -> None:
+    captured_cmd: list[str] = []
+    payload = [
+        {
+            "job_id": 1,
+            "score_total": 85,
+            "subpuntuaciones": {
+                "encaje_tecnico": 80,
+                "codigo_agentes": 90,
+                "salario_vs_actual": 80,
+                "remoto_flexibilidad": 90,
+                "crecimiento_producto": 85,
+            },
+            "razones": ["Buen encaje"],
+            "riesgos": [],
+            "skills_que_faltan": ["vLLM"],
+            "veredicto": "aplicar",
+            "comparacion_actual": "Mejor que el puesto actual.",
+        }
+    ]
+
+    def fake_run(cmd, **kwargs):
+        captured_cmd.extend(cmd)
+        # Simula envoltorio JSON de agy CLI con campo `result` o array directo
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"result": json.dumps(payload)}), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    provider = AgyCliProvider(agy_bin="agy")
+    results = provider.score_batch("prompt de prueba")
+
+    assert captured_cmd == [
+        "agy",
+        "--output-format",
+        "json",
+        "--model",
+        "gemini-helium-medium",
+        "-p",
+        "prompt de prueba",
+    ]
+    assert len(results) == 1
+    assert results[0].veredicto == "aplicar"
+
+
+def test_agy_cli_provider_detects_quota_exhaustion_and_degrades_gracefully(tmp_path, monkeypatch) -> None:
+    calls = 0
+
+    def fake_run(cmd, **kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="Error: Quota exhausted. Resets at 2026-12-20 04:00 UTC.",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    db_url = f"sqlite:///{tmp_path / 'agy_quota.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    with factory() as db:
+        db.add(
+            Job(
+                source="remoteok",
+                dedup_key="a|b|c",
+                title="AI Engineer",
+                company="A",
+                location="Remote EU",
+                remote_type="remote",
+                description="Python LLM",
+                scoring_status="pending_score",
+            )
+        )
+        db.commit()
+
+        provider = AgyCliProvider(agy_bin="agy")
+        summary = ProfileSummary(profile_hash="h1", sanitized_context="Python")
+        scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=Preferences())
+
+        job = db.query(Job).first()
+        assert job is not None
+        # Degradación elegante: queda pendiente de puntuar y sin reintentos agresivos
+        assert job.scoring_status == "pending_score"
+        assert scored == 0
+        assert calls == 1
+
+    get_engine(db_url).dispose()
+
+
+def test_agy_cli_does_not_false_positive_on_quota_words_in_valid_response(monkeypatch) -> None:
+    payload = [
+        {
+            "job_id": 2,
+            "score_total": 75,
+            "subpuntuaciones": {
+                "encaje_tecnico": 75,
+                "codigo_agentes": 80,
+                "salario_vs_actual": 70,
+                "remoto_flexibilidad": 80,
+                "crecimiento_producto": 70,
+            },
+            "razones": ["Experiencia en rate limit y manejo de cuota de APIs"],
+            "riesgos": [],
+            "skills_que_faltan": [],
+            "veredicto": "guardar",
+            "comparacion_actual": "Buena mejora técnica.",
+        }
+    ]
+
+    def fake_run(cmd, **kwargs):
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"result": json.dumps(payload)}), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    provider = AgyCliProvider(agy_bin="agy")
+    results = provider.score_batch("prompt")
+    assert len(results) == 1
+    assert results[0].job_id == 2
+
+
+def test_agy_cli_provider_raises_quota_error_directly(monkeypatch) -> None:
+    def fake_run(cmd, **kwargs):
+        return SimpleNamespace(returncode=1, stdout="", stderr="Rate limit / quota reached. Try again in 3h.")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    provider = AgyCliProvider(agy_bin="agy")
+    with pytest.raises(QuotaExhaustedError) as exc_info:
+        provider.score_batch("prompt")
+    assert "3h" in (exc_info.value.reset_info or "")
+
+
+def test_gemini_and_groq_providers_parse_structured_output() -> None:
+    sample = json.dumps(
+        [
+            {
+                "job_id": 7,
+                "score_total": 78,
+                "subpuntuaciones": {
+                    "encaje_tecnico": 75,
+                    "codigo_agentes": 80,
+                    "salario_vs_actual": 75,
+                    "remoto_flexibilidad": 80,
+                    "crecimiento_producto": 80,
+                },
+                "razones": ["Python real"],
+                "riesgos": [],
+                "skills_que_faltan": [],
+                "veredicto": "guardar",
+                "comparacion_actual": "Más código que tu puesto actual.",
+            }
+        ]
+    )
+
+    class FakeGeminiClient:
+        class models:
+            @staticmethod
+            def generate_content(model, contents, config=None):
+                return SimpleNamespace(text=sample)
+
+    gemini = GeminiApiProvider(api_key="fake", client=FakeGeminiClient())
+    assert gemini.score_batch("p")[0].job_id == 7
+
+    class FakeGroqClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    msg = SimpleNamespace(content=sample)
+                    return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    groq = GroqProvider(api_key="fake", client=FakeGroqClient())
+    assert groq.score_batch("p")[0].job_id == 7
+
+
+def test_gemini_uses_response_schema_and_zero_temperature() -> None:
+    captured: dict = {}
+    sample = json.dumps(
+        [
+            {
+                "job_id": 9,
+                "score_total": 80,
+                "subpuntuaciones": {
+                    "encaje_tecnico": 80,
+                    "codigo_agentes": 80,
+                    "salario_vs_actual": 80,
+                    "remoto_flexibilidad": 80,
+                    "crecimiento_producto": 80,
+                },
+                "razones": ["OK"],
+                "riesgos": [],
+                "skills_que_faltan": [],
+                "veredicto": "aplicar",
+                "comparacion_actual": "Mejor en todo que el actual.",
+            }
+        ]
+    )
+
+    class CapturingGeminiClient:
+        class models:
+            @staticmethod
+            def generate_content(model, contents, config=None):
+                captured["config"] = config
+                return SimpleNamespace(text=sample)
+
+    gemini = GeminiApiProvider(api_key="fake", client=CapturingGeminiClient())
+    gemini.score_batch("prompt")
+    assert captured["config"]["response_mime_type"] == "application/json"
+    assert "response_schema" in captured["config"]
+    assert captured["config"]["temperature"] == 0.0
+
+
+def test_extract_json_array_preserves_valid_items_when_one_is_malformed() -> None:
+    from jobradar.scoring.providers.base import extract_json_array
+
+    payload = json.dumps(
+        [
+            {
+                "job_id": 1,
+                "score_total": 85,
+                "subpuntuaciones": {
+                    "encaje_tecnico": 85,
+                    "codigo_agentes": 85,
+                    "salario_vs_actual": 85,
+                    "remoto_flexibilidad": 85,
+                    "crecimiento_producto": 85,
+                },
+                "razones": ["Buen encaje"],
+                "riesgos": [],
+                "skills_que_faltan": [],
+                "veredicto": "aplicar",
+                "comparacion_actual": "Mejor que el puesto actual.",
+            },
+            {
+                "job_id": 2,
+                "score_total": 999,  # inválido (>100)
+                "veredicto": "invalido",
+            },
+        ]
+    )
+    results = extract_json_array(payload)
+    assert len(results) == 1
+    assert results[0].job_id == 1

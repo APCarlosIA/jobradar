@@ -1,0 +1,467 @@
+"""Tests unitarios de normalización de fuentes y Himalayas."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+from jobradar.sources.ats import ATSSource
+from jobradar.sources.base import RawJob, clean_html
+from jobradar.sources.hackernews import HackerNewsHiringSource
+from jobradar.sources.himalayas import HimalayasSource
+from jobradar.sources.workingnomads import WorkingNomadsSource
+from jobradar.sources.infojobs import InfoJobsSource
+from jobradar.sources.jobicy import JobicySource
+from jobradar.sources.jooble import JoobleSource
+from jobradar.sources.jsearch import JSearchSource
+
+
+def test_raw_job_coerces_float_and_string_salaries() -> None:
+    job = RawJob(
+        source="himalayas",
+        title="AI Engineer",
+        company="Acme",
+        salary_min=22.8,
+        salary_max="85,000.4",
+    )
+    assert job.salary_min == 23
+    assert job.salary_max == 85000
+
+
+def test_raw_job_invalid_or_non_positive_salary_becomes_none() -> None:
+    job = RawJob(
+        source="himalayas",
+        title="AI Engineer",
+        company="Acme",
+        salary_min=0,
+        salary_max="N/A",
+    )
+    assert job.salary_min is None
+    assert job.salary_max is None
+
+
+def test_himalayas_fetch_handles_float_salaries(monkeypatch) -> None:
+    fake_resp = MagicMock()
+    fake_resp.json.return_value = {
+        "jobs": [
+            {
+                "guid": "job-1",
+                "title": "Senior Python Engineer",
+                "companyName": "CloudCorp",
+                "locationRestrictions": ["Worldwide"],
+                "applicationLink": "https://himalayas.app/jobs/job-1",
+                "description": "<p>Build LLM agents</p>",
+                "minSalary": 22.8,
+                "maxSalary": 35.4,
+                "currency": "USD",
+                "pubDate": 1766000000,
+            }
+        ]
+    }
+    fake_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.himalayas.httpx.get", lambda *a, **kw: fake_resp)
+
+    jobs = HimalayasSource().fetch()
+    assert len(jobs) == 1
+    assert jobs[0].salary_min == 23
+    assert jobs[0].salary_max == 35
+    assert jobs[0].salary_currency == "USD"
+
+
+def test_clean_html_unescapes_greenhouse_html_and_preserves_structure() -> None:
+    raw = (
+        "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Elastic builds Search AI.&lt;/p&gt;&lt;/div&gt;"
+        "&lt;h2&gt;What You Will Be Doing&lt;/h2&gt;"
+        "&lt;ul&gt;"
+        "&lt;li&gt;&lt;strong&gt;UI.&lt;/strong&gt; Own Kibana views.&lt;/li&gt;"
+        "&lt;li&gt;Agents&amp;nbsp;&amp;mdash;&amp;nbsp;multi-turn loops.&lt;/li&gt;"
+        "&lt;/ul&gt;"
+        "&lt;script&gt;alert('x')&lt;/script&gt;"
+    )
+    cleaned = clean_html(raw)
+    assert "<" not in cleaned
+    assert "&nbsp;" not in cleaned
+    assert "&mdash;" not in cleaned
+    assert "alert('x')" not in cleaned
+    assert "Elastic builds Search AI." in cleaned
+    assert "What You Will Be Doing" in cleaned
+    assert "- UI. Own Kibana views." in cleaned
+    assert "- Agents — multi-turn loops." in cleaned
+
+
+def test_clean_html_preserves_plain_text_and_generics() -> None:
+    raw = "About the role\n\nExperience with TypeScript Array<string> and Map<K, V>.\n- FastAPI\n- Python"
+    cleaned = clean_html(raw)
+    assert cleaned == raw
+
+
+def test_greenhouse_fetch_cleans_escaped_html_content(monkeypatch) -> None:
+    fake_resp = MagicMock()
+    fake_resp.json.return_value = {
+        "jobs": [
+            {
+                "id": 123,
+                "title": "Senior Engineer",
+                "location": {"name": "Remote - Spain"},
+                "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Build AI&amp;nbsp;systems.&lt;/p&gt;&lt;/div&gt;",
+                "absolute_url": "https://boards.greenhouse.io/elastic/jobs/123",
+                "updated_at": "2026-12-01T10:00:00Z",
+            }
+        ]
+    }
+    fake_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: fake_resp)
+
+    jobs = ATSSource()._fetch_greenhouse("elastic", "Elastic")
+    assert len(jobs) == 1
+    assert jobs[0].description == "Build AI systems."
+
+
+def test_ats_workable_and_personio_fetch(monkeypatch) -> None:
+    workable_resp = MagicMock()
+    workable_resp.json.return_value = {
+        "jobs": [
+            {
+                "shortcode": "ABC123",
+                "title": "Applied AI Engineer",
+                "city": "Valencia",
+                "country": "Spain",
+                "telecommuting": True,
+                "url": "https://apply.workable.com/demo/j/ABC123/",
+                "description": "<p>Build LLM agents in Python.</p>",
+                "published_on": "2026-12-10",
+            }
+        ]
+    }
+    workable_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: workable_resp)
+
+    w_jobs = ATSSource()._fetch_workable("demo", "DemoAI")
+    assert len(w_jobs) == 1
+    assert w_jobs[0].source == "workable:demo"
+    assert w_jobs[0].remote_type == "remote"
+    assert w_jobs[0].description == "Build LLM agents in Python."
+
+    personio_resp = MagicMock()
+    personio_resp.text = """<?xml version="1.0" encoding="UTF-8"?>
+    <workzag-jobs>
+      <position>
+        <id>999</id>
+        <name>AI Engineer (Remote EU)</name>
+        <office>Remote - Europe</office>
+        <createdAt>2026-12-12T10:00:00+00:00</createdAt>
+        <jobDescriptions>
+          <jobDescription>
+            <name>Role</name>
+            <value>&lt;p&gt;Build RAG and MCP tools.&lt;/p&gt;</value>
+          </jobDescription>
+        </jobDescriptions>
+      </position>
+    </workzag-jobs>"""
+    personio_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: personio_resp)
+
+    p_jobs = ATSSource()._fetch_personio("euroai", "EuroAI")
+    assert len(p_jobs) == 1
+    assert p_jobs[0].source == "personio:euroai"
+    assert p_jobs[0].remote_type == "remote"
+    assert "Build RAG and MCP tools." in p_jobs[0].description
+
+
+def test_working_nomads_and_hackernews_sources(monkeypatch) -> None:
+    wn_resp = MagicMock()
+    wn_resp.json.return_value = [
+        {
+            "url": "https://www.workingnomads.com/jobs/ai-eng-1",
+            "title": "AI Agents Engineer",
+            "company_name": "NomadAI",
+            "category_name": "Development",
+            "tags": "python,llm,ai",
+            "location": "Europe",
+            "description": "<p>Build agentic systems.</p>",
+            "pub_date": "2026-12-15T12:00:00Z",
+        },
+        {
+            "url": "https://www.workingnomads.com/jobs/sales-1",
+            "title": "Sales Executive",
+            "company_name": "OtherCo",
+            "category_name": "Sales",
+            "tags": "crm",
+            "location": "USA",
+            "description": "<p>Close deals.</p>",
+            "pub_date": "2026-12-15T12:00:00Z",
+        },
+    ]
+    wn_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.workingnomads.httpx.get", lambda *a, **kw: wn_resp)
+
+    wn_jobs = WorkingNomadsSource().fetch()
+    assert len(wn_jobs) == 1
+    assert wn_jobs[0].title == "AI Agents Engineer"
+    assert wn_jobs[0].remote_type == "remote"
+
+    search_resp = MagicMock()
+    search_resp.json.return_value = {"hits": [{"objectID": "42000001"}]}
+    search_resp.raise_for_status.return_value = None
+
+    item_resp = MagicMock()
+    item_resp.json.return_value = {
+        "children": [
+            {
+                "id": 42000099,
+                "created_at": "2026-12-01T16:00:00Z",
+                "text": "AgentCo | Forward Deployed AI Engineer | Remote (EU) | https://agentco.ai<p>Build Python LLM agents and MCP servers.</p>",
+            }
+        ]
+    }
+    item_resp.raise_for_status.return_value = None
+
+    def _fake_hn_get(url, *args, **kwargs):
+        return search_resp if "search_by_date" in url else item_resp
+
+    monkeypatch.setattr("jobradar.sources.hackernews.httpx.get", _fake_hn_get)
+
+    hn_jobs = HackerNewsHiringSource().fetch()
+    assert len(hn_jobs) == 1
+    assert hn_jobs[0].company == "AgentCo"
+    assert hn_jobs[0].title == "Forward Deployed AI Engineer"
+    assert hn_jobs[0].location == "Remote (EU)"
+    assert hn_jobs[0].remote_type == "remote"
+
+
+def test_jobicy_fetch_deduplicates_and_parses(monkeypatch) -> None:
+    fake_resp = MagicMock()
+    fake_resp.json.return_value = {
+        "jobs": [
+            {
+                "id": 991,
+                "jobTitle": "AI Agents Engineer",
+                "companyName": "EuroAI",
+                "jobGeo": "Europe",
+                "url": "https://jobicy.com/jobs/991",
+                "jobDescription": "<p>Python, FastAPI and <strong>LLM agents</strong>.</p>",
+                "annualSalaryMin": 55000,
+                "annualSalaryMax": 75000,
+                "salaryCurrency": "EUR",
+                "pubDate": "2026-12-10T10:00:00Z",
+            }
+        ]
+    }
+    fake_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.jobicy.httpx.get", lambda *a, **kw: fake_resp)
+
+    src = JobicySource()
+    src._limiter.min_interval_sec = 0
+    jobs = src.fetch()
+    assert len(jobs) == 1
+    assert jobs[0].source == "jobicy"
+    assert jobs[0].remote_type == "remote"
+    assert jobs[0].salary_min == 55000
+    assert "LLM agents" in jobs[0].description
+
+
+def test_smartrecruiters_and_recruitee_ats_parsers(monkeypatch) -> None:
+    sr_resp = MagicMock()
+    sr_resp.json.return_value = {
+        "content": [
+            {
+                "id": "sr-1",
+                "name": "Applied AI Engineer",
+                "location": {"city": "Valencia", "country": "es", "remote": True},
+                "department": {"label": "AI"},
+                "releasedDate": "2026-12-12T08:00:00Z",
+            }
+        ]
+    }
+    sr_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: sr_resp)
+    sr_jobs = ATSSource()._fetch_smartrecruiters("AcmeSR", "Acme SR")
+    assert len(sr_jobs) == 1
+    assert sr_jobs[0].source == "smartrecruiters:AcmeSR"
+    assert sr_jobs[0].remote_type == "remote"
+
+    rec_resp = MagicMock()
+    rec_resp.json.return_value = {
+        "offers": [
+            {
+                "id": 42,
+                "title": "Python LLM Engineer",
+                "locations": [{"name": "Barcelona, Spain"}],
+                "remote": True,
+                "description": "<p>Build RAG pipelines.</p>",
+                "careers_url": "https://holded.recruitee.com/o/python-llm",
+                "published_at": "2026-12-12T09:00:00Z",
+            }
+        ]
+    }
+    rec_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: rec_resp)
+    rec_jobs = ATSSource()._fetch_recruitee("holded", "Holded")
+    assert len(rec_jobs) == 1
+    assert rec_jobs[0].source == "recruitee:holded"
+    assert rec_jobs[0].remote_type == "remote"
+    assert rec_jobs[0].description == "Build RAG pipelines."
+
+
+def test_jooble_infojobs_jsearch_skip_when_no_keys(monkeypatch) -> None:
+    monkeypatch.setenv("JOOBLE_API_KEY", "")
+    monkeypatch.setenv("INFOJOBS_CLIENT_ID", "")
+    monkeypatch.setenv("INFOJOBS_CLIENT_SECRET", "")
+    monkeypatch.setenv("RAPIDAPI_KEY", "")
+    assert JoobleSource().fetch() == []
+    assert InfoJobsSource().fetch() == []
+    assert JSearchSource().fetch() == []
+
+
+def test_jooble_infojobs_jsearch_parse_responses(monkeypatch) -> None:
+    monkeypatch.setenv("JOOBLE_API_KEY", "test-jooble-key")
+    jooble_resp = MagicMock()
+    jooble_resp.json.return_value = {
+        "jobs": [
+            {
+                "id": "j-1",
+                "title": "AI Engineer",
+                "company": "Iberia AI",
+                "location": "Valencia, Spain",
+                "snippet": "<b>Python</b> & LLM agents",
+                "link": "https://jooble.org/jdp/1",
+                "updated": "2026-12-15T10:00:00Z",
+            }
+        ]
+    }
+    jooble_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.jooble.httpx.post", lambda *a, **kw: jooble_resp)
+    jooble_src = JoobleSource()
+    jooble_src._limiter.min_interval_sec = 0
+    j_jobs = jooble_src.fetch()
+    assert len(j_jobs) == 1
+    assert j_jobs[0].source == "jooble"
+
+    monkeypatch.setenv("INFOJOBS_CLIENT_ID", "cid")
+    monkeypatch.setenv("INFOJOBS_CLIENT_SECRET", "csec")
+    ij_resp = MagicMock()
+    ij_resp.json.return_value = {
+        "offers": [
+            {
+                "id": "ij-1",
+                "title": "Ingeniero IA Python",
+                "author": {"name": "Tech Valencia SL"},
+                "city": "Valencia",
+                "province": {"value": "Valencia"},
+                "teleworking": {"key": "solo-teletrabajo"},
+                "link": "https://www.infojobs.net/of-ij-1",
+                "requirementMin": "Python, RAG, FastAPI",
+                "salaryMin": {"value": 36000},
+                "salaryMax": {"value": 45000},
+                "published": "2026-12-16T09:00:00Z",
+            }
+        ]
+    }
+    ij_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.infojobs.httpx.get", lambda *a, **kw: ij_resp)
+    ij_src = InfoJobsSource()
+    ij_src._limiter.min_interval_sec = 0
+    ij_jobs = ij_src.fetch()
+    assert len(ij_jobs) == 1
+    assert ij_jobs[0].remote_type == "remote"
+    assert ij_jobs[0].salary_min == 36000
+
+    monkeypatch.setenv("RAPIDAPI_KEY", "rapid-test-key")
+    js_resp = MagicMock()
+    js_resp.json.return_value = {
+        "data": {
+            "jobs": [
+                {
+                    "job_id": "js-1",
+                    "job_title": "Applied AI Engineer",
+                    "employer_name": "Indeed Partner Corp",
+                    "job_location": "Remote, Spain",
+                    "job_is_remote": True,
+                    "job_apply_link": "https://es.indeed.com/viewjob?jk=1",
+                    "job_description": "Build MCP and Python AI agents.",
+                    "job_min_salary": 45000,
+                    "job_max_salary": 60000,
+                    "job_salary_currency": "EUR",
+                    "job_posted_at_datetime_utc": "2026-12-17T12:00:00Z",
+                }
+            ]
+        }
+    }
+    js_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.jsearch.httpx.get", lambda *a, **kw: js_resp)
+    js_src = JSearchSource()
+    js_src._limiter.min_interval_sec = 0
+    js_jobs = js_src.fetch()
+    assert len(js_jobs) == 1
+    assert js_jobs[0].source == "jsearch"
+    assert js_jobs[0].remote_type == "remote"
+
+
+def test_parse_salary_handles_european_and_us_formats() -> None:
+    from jobradar.sources.base import parse_salary
+
+    assert parse_salary("30.000") == 30000
+    assert parse_salary("30.000 €") == 30000
+    assert parse_salary("30.000,75 EUR") == 30001
+    assert parse_salary("45,000.75 USD") == 45001
+    assert parse_salary("45,5") == 46
+    assert parse_salary("1.200.000") == 1200000
+    assert parse_salary("0") is None
+    assert parse_salary("sin especificar") is None
+
+
+def test_infer_remote_type_respects_negations() -> None:
+    from jobradar.sources.base import infer_remote_type
+
+    assert infer_remote_type("AI Engineer Valencia", "No remote work possible, fully onsite") == "onsite"
+    assert infer_remote_type("AI Engineer Madrid", "This is not a remote role. Hybrid 3 days.") == "hybrid"
+    assert infer_remote_type("AI Engineer Valencia", "Sin teletrabajo, trabajo presencial.") == "onsite"
+
+
+def test_robots_fail_closed_and_linkedin_denylist(monkeypatch) -> None:
+    import httpx
+    from jobradar.sources import base as base_mod
+    from jobradar.sources.manual import build_manual_job
+
+    base_mod._ROBOTS_CACHE.clear()
+    # LinkedIn siempre bloqueado aunque robots no se consulte
+    assert base_mod.is_allowed_by_robots("https://www.linkedin.com/jobs/view/123") is False
+
+    # Error HTTP en robots.txt debe ser fail-closed
+    def _boom(*_a, **_kw):
+        raise httpx.ConnectError("network down")
+
+    monkeypatch.setattr("jobradar.sources.base.httpx.get", _boom)
+    assert base_mod.is_allowed_by_robots("https://fail-closed.example.com/jobs/1") is False
+
+    # manual.py no intenta descargar LinkedIn ni loopback (SSRF)
+    called = False
+
+    def _should_not_fetch(*_a, **_kw):
+        nonlocal called
+        called = True
+        raise AssertionError("No debía hacer GET")
+
+    monkeypatch.setattr("jobradar.sources.manual.httpx.get", _should_not_fetch)
+    job_li = build_manual_job(title="AI Eng", company="Corp", url="https://www.linkedin.com/jobs/view/999")
+    assert called is False
+    assert "linkedin" in job_li.description.lower()
+
+    job_ssrf = build_manual_job(title="AI Eng", company="Corp", url="http://127.0.0.1:8000/health")
+    assert called is False
+    assert "bloqueada" in job_ssrf.description.lower() or "no permitida" in job_ssrf.description.lower()
+
+
+def test_manual_fetch_blocks_redirect_to_loopback_or_linkedin(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from jobradar.sources.manual import build_manual_job
+
+    monkeypatch.setattr("jobradar.sources.manual.is_allowed_by_robots", lambda _u: True)
+
+    def _redirect_to_local(url, **_kw):
+        if "public.example.com" in url:
+            return SimpleNamespace(status_code=302, headers={"location": "http://127.0.0.1:8000/health"}, content=b"", text="")
+        raise AssertionError("No debía seguir redirección a 127.0.0.1")
+
+    monkeypatch.setattr("jobradar.sources.manual.httpx.get", _redirect_to_local)
+    job = build_manual_job(title="AI Eng", company="Corp", url="https://public.example.com/go")
+    assert "no permitida" in job.description.lower() or "bloqueada" in job.description.lower()

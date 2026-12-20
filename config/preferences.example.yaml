@@ -1,0 +1,64 @@
+# Plantilla pública de preferencias (copia a profile/preferences.yaml y personaliza)
+seniority: "Junior (~1 año de experiencia, Graduado en Ingeniería Informática)"
+target_roles:
+  - AI Engineer
+  - Applied AI Engineer
+  - LLM Engineer
+  - AI Agents Engineer
+  - AI Consultant
+  - Power Platform & Copilot Studio Agents
+
+locations:
+  allowed_cities:
+    - Valencia
+  allow_remote_spain: true
+  allow_remote_eu: true
+  remote_min_preference: hybrid  # remote | hybrid | onsite
+
+salary:
+  current_gross_eur: 20000
+  min_target_gross_eur: 30000
+  three_year_goal_eur: 55000
+
+weights:
+  encaje_tecnico: 20
+  codigo_agentes: 25
+  salario_vs_actual: 25
+  remoto_flexibilidad: 15
+  crecimiento_producto: 15
+
+technologies:
+  want_more:
+    - Python
+    - AI Agents
+    - MCP
+    - RAG
+    - FastAPI
+    - Fine-tuning
+    - LLM Inference
+    - vLLM
+    - n8n
+  want_less:
+    - Pure low-code maintenance
+    - Manual QA
+
+favorite_companies:
+  - Bending Spoons
+  - Typeform
+  - Factorial
+  - Glovo
+
+blacklist_companies: []
+
+dealbreakers:
+  - body-shop
+  - 100% presencial fuera de Valencia
+  - unpaid internship
+
+max_age_days: 30
+
+anonymize:
+  enabled: true
+  candidate_name: "Tu Nombre Completo"
+  keep_city: "Valencia, España"
+  keep_current_role: "AI Engineer junior en Empresa Actual"

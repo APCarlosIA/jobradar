@@ -1,0 +1,356 @@
+"""Tests TDD para validación de esquema JSON de scoring, pesos y caché."""
+
+from __future__ import annotations
+
+
+from jobradar.db import get_engine, get_session_factory, init_db
+from jobradar.models import Job, JobScoreOutput
+from jobradar.profile.builder import ProfileSummary
+from jobradar.profile.preferences import Preferences
+from jobradar.scoring.providers.base import LLMProvider
+from jobradar.scoring.scorer import compute_weighted_score, score_pending_jobs
+
+
+class FakeBatchProvider(LLMProvider):
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+        self.calls += 1
+        return [
+            JobScoreOutput(
+                job_id=1,
+                score_total=10.0,  # Debe recalcularse deterministamente con los pesos
+                subpuntuaciones={
+                    "encaje_tecnico": 80,
+                    "codigo_agentes": 90,
+                    "salario_vs_actual": 80,
+                    "remoto_flexibilidad": 100,
+                    "crecimiento_producto": 80,
+                },
+                razones=["R1", "R2", "R3", "R4 extra"],
+                riesgos=["Riesgo 1"],
+                skills_que_faltan=["vLLM"],
+                veredicto="aplicar",
+                comparacion_actual="Claramente mejor en código y salario.",
+                salario_estimado_min=40000,
+                salario_estimado_max=50000,
+            )
+        ]
+
+    def generate_text(self, prompt: str) -> str:
+        return "# Borrador"
+
+
+def test_weighted_score_calculation() -> None:
+    prefs = Preferences()  # 20, 25, 25, 15, 15
+    output = JobScoreOutput(
+        job_id=1,
+        score_total=0,
+        subpuntuaciones={
+            "encaje_tecnico": 80,
+            "codigo_agentes": 90,
+            "salario_vs_actual": 80,
+            "remoto_flexibilidad": 100,
+            "crecimiento_producto": 80,
+        },
+        razones=["Ok"],
+        veredicto="aplicar",
+        comparacion_actual="Mejor que el actual.",
+    )
+    # 80*0.20 + 90*0.25 + 80*0.25 + 100*0.15 + 80*0.15 = 16 + 22.5 + 20 + 15 + 12 = 85.5
+    assert compute_weighted_score(output.subpuntuaciones, prefs.weights) == 85.5
+    assert len(output.razones) == 1
+
+
+def test_weighted_score_caps_ineligible_and_boosts_favorites() -> None:
+    from jobradar.models import SubScoresSchema
+
+    prefs = Preferences(favorite_companies=["Bending Spoons", "Typeform"])
+
+    # Oferta EE. UU. con alto salario/código pero remoto_flexibilidad=10 y veredicto descartar
+    us_sub = SubScoresSchema(
+        encaje_tecnico=70,
+        codigo_agentes=95,
+        salario_vs_actual=95,
+        remoto_flexibilidad=10,
+        crecimiento_producto=90,
+    )
+    capped = compute_weighted_score(
+        us_sub,
+        prefs.weights,
+        verdict="descartar",
+        company="US Unicorn",
+        favorite_companies=prefs.favorite_companies,
+    )
+    assert capped <= 42.0
+
+    # Oferta viable en empresa favorita suma bonus (+3.0)
+    fav_sub = SubScoresSchema(
+        encaje_tecnico=85,
+        codigo_agentes=88,
+        salario_vs_actual=80,
+        remoto_flexibilidad=85,
+        crecimiento_producto=72,
+    )
+    base = compute_weighted_score(fav_sub, prefs.weights, verdict="aplicar", company="Other")
+    boosted = compute_weighted_score(
+        fav_sub,
+        prefs.weights,
+        verdict="aplicar",
+        company="Typeform Spain",
+        favorite_companies=prefs.favorite_companies,
+    )
+    assert boosted == round(base + 3.0, 1)
+
+
+def test_score_pending_jobs_marks_estimated_salary_and_uses_cache(tmp_path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'score.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    prefs = Preferences()
+    summary = ProfileSummary(profile_hash="abc123", sanitized_context="Python MCP")
+    provider = FakeBatchProvider()
+
+    with factory() as db:
+        job = Job(
+            source="remoteok",
+            dedup_key="acme|ai|remote",
+            title="AI Engineer",
+            company="Acme",
+            location="Remote (EU)",
+            remote_type="remote",
+            description="Python & AI Agents",
+            scoring_status="pending_score",
+        )
+        db.add(job)
+        db.commit()
+
+        scored1 = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+        # Segunda llamada: la oferta ya está scored con el mismo hash -> no debe re-llamar al LLM
+        scored2 = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+
+        refreshed = db.get(Job, job.id)
+        assert refreshed is not None
+        assert refreshed.scoring_status == "scored"
+        assert refreshed.score_total == 85.5
+        assert refreshed.salary_min == 40000
+        assert refreshed.salary_max == 50000
+        assert refreshed.salary_is_estimated is True
+        assert refreshed.scored_by_provider == "fake"
+
+    assert scored1 == 1
+    assert scored2 == 0
+    assert provider.calls == 1
+    get_engine(db_url).dispose()
+
+
+def test_extract_json_array_wraps_parse_errors_in_provider_error() -> None:
+    import pytest
+    from jobradar.scoring.providers.base import ProviderError, extract_json_array
+
+    with pytest.raises(ProviderError):
+        extract_json_array("esto no es json")
+
+    with pytest.raises(ProviderError):
+        extract_json_array('[{"job_id": 1}]')
+
+
+def test_estimated_salary_sets_eur_and_writer_tracks_usage(tmp_path) -> None:
+    import pytest
+    from sqlalchemy import select
+    from jobradar.generation.writer import generate_document
+    from jobradar.models import LlmUsage
+
+    db_url = f"sqlite:///{tmp_path / 'score_writer.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    prefs = Preferences()
+    summary = ProfileSummary(profile_hash="xyz789", sanitized_context="Python MCP")
+    provider = FakeBatchProvider()
+
+    with factory() as db:
+        job = Job(
+            source="remoteok",
+            dedup_key="acme|ai|remote_usd",
+            title="AI Engineer",
+            company="Acme",
+            location="Remote (EU)",
+            remote_type="remote",
+            description="Python & AI Agents",
+            salary_currency="USD",
+            scoring_status="pending_score",
+        )
+        db.add(job)
+        db.commit()
+
+        score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+        refreshed = db.get(Job, job.id)
+        assert refreshed is not None
+        assert refreshed.salary_is_estimated is True
+        assert refreshed.salary_currency == "EUR"
+
+        doc = generate_document(db, job=refreshed, doc_type="cover_letter", provider=provider, summary=summary)
+        assert doc.doc_type == "cover_letter"
+
+        usage = db.scalar(select(LlmUsage).where(LlmUsage.provider == "fake"))
+        assert usage is not None
+        assert usage.requests_count == 2  # 1 scoring + 1 generation
+
+        with pytest.raises(ValueError):
+            generate_document(db, job=refreshed, doc_type="invalid_type", provider=provider, summary=summary)
+
+    get_engine(db_url).dispose()
+
+
+def test_scoring_prompt_interpolates_salary_cities_and_remote_preference() -> None:
+    from jobradar.profile.preferences import LocationsConfig, SalaryConfig
+    from jobradar.scoring.prompts import build_batch_scoring_prompt
+
+    prefs = Preferences(
+        salary=SalaryConfig(current_gross_eur=28000, min_target_gross_eur=40000, three_year_goal_eur=70000),
+        locations=LocationsConfig(allowed_cities=["Bilbao"], remote_min_preference="remote"),
+    )
+    summary = ProfileSummary(
+        profile_hash="h1",
+        cv_text="CV_MARKER",
+        linkedin_text="LI_MARKER",
+        projects_text="PROJ_MARKER",
+    )
+    job = Job(id=1, source="remotive", dedup_key="x|y|z", title="AI Eng", company="X", description="LLM")
+    prompt = build_batch_scoring_prompt([job], summary, prefs)
+    assert "28000 EUR" in prompt
+    assert "Bilbao" in prompt
+    assert "remote" in prompt.lower()
+    assert "PROJ_MARKER" in prompt
+    assert "LI_MARKER" in prompt
+
+
+def test_agy_provider_defaults_to_single_batch_per_invocation(tmp_path) -> None:
+    from sqlalchemy import select
+    from jobradar.models import SubScoresSchema
+
+    db_url = f"sqlite:///{tmp_path / 'agy_one_batch.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+    summary = ProfileSummary(profile_hash="hash_agy")
+    prefs = Preferences()
+
+    class FakeAgy(LLMProvider):
+        name = "agy"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+            self.calls += 1
+            return [
+                JobScoreOutput(
+                    job_id=i,
+                    score_total=75,
+                    subpuntuaciones=SubScoresSchema(
+                        encaje_tecnico=75,
+                        codigo_agentes=75,
+                        salario_vs_actual=75,
+                        remoto_flexibilidad=80,
+                        crecimiento_producto=75,
+                    ),
+                    razones=["OK"],
+                    riesgos=[],
+                    skills_que_faltan=[],
+                    veredicto="guardar",
+                    comparacion_actual="Mejor que el actual.",
+                )
+                for i in range(1, 5)
+            ]
+
+        def generate_text(self, prompt: str) -> str:
+            return ""
+
+    provider = FakeAgy()
+    with factory() as db:
+        for i in range(1, 5):
+            db.add(
+                Job(
+                    source="remotive",
+                    dedup_key=f"c{i}|ai|remote",
+                    title=f"AI {i}",
+                    company=f"C{i}",
+                    description="Python LLM",
+                    scoring_status="pending_score",
+                )
+            )
+        db.commit()
+
+        scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs, batch_size=2)
+        remaining = db.scalars(select(Job).where(Job.scoring_status == "pending_score")).all()
+        assert provider.calls == 1
+        assert scored == 2
+        assert len(remaining) == 2
+
+    get_engine(db_url).dispose()
+
+
+def test_compute_score_hash_includes_salary_and_tail_description() -> None:
+    from jobradar.scoring.scorer import compute_score_hash
+
+    summary = ProfileSummary(profile_hash="p1")
+    base_desc = "A" * 2000
+    j1 = Job(source="remotive", dedup_key="k", title="AI", company="C", description=base_desc + "TAIL1", salary_min=40000)
+    j2 = Job(source="remotive", dedup_key="k", title="AI", company="C", description=base_desc + "TAIL2", salary_min=40000)
+    j3 = Job(source="remotive", dedup_key="k", title="AI", company="C", description=base_desc + "TAIL1", salary_min=55000)
+    assert compute_score_hash(j1, summary) != compute_score_hash(j2, summary)
+    assert compute_score_hash(j1, summary) != compute_score_hash(j3, summary)
+
+    # Salarios estimados por LLM no deben invalidar el hash de caché
+    j_no_sal = Job(source="remotive", dedup_key="k", title="AI", company="C", description="desc", salary_is_estimated=False)
+    j_est_sal = Job(
+        source="remotive",
+        dedup_key="k",
+        title="AI",
+        company="C",
+        description="desc",
+        salary_min=45000,
+        salary_max=55000,
+        salary_is_estimated=True,
+    )
+    assert compute_score_hash(j_no_sal, summary) == compute_score_hash(j_est_sal, summary)
+
+
+def test_sqlite_enables_wal_and_lightweight_migration(tmp_path) -> None:
+    import sqlite3
+    from sqlalchemy import text
+
+    db_path = tmp_path / "legacy.db"
+    # Simular tabla jobs antigua sin prefilter_reason
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE jobs (id INTEGER PRIMARY KEY, source VARCHAR(80), dedup_key VARCHAR(300) UNIQUE, "
+        "title VARCHAR(250), company VARCHAR(180), location VARCHAR(180), remote_type VARCHAR(30), "
+        "description TEXT, salary_currency VARCHAR(10), salary_is_estimated BOOLEAN, fetched_at DATETIME, "
+        "kanban_status VARCHAR(30), notes TEXT, scoring_status VARCHAR(30))"
+    )
+    conn.execute(
+        "INSERT INTO jobs (source, dedup_key, title, company, location, remote_type, description, "
+        "salary_currency, salary_is_estimated, fetched_at, kanban_status, notes, scoring_status) "
+        "VALUES ('manual', 'c|t|l', 'AI', 'C', 'Remote', 'remote', 'd', 'EUR', 0, '2026-12-19', 'aplicada', 'mi nota', 'scored')"
+    )
+    conn.commit()
+    conn.close()
+
+    db_url = f"sqlite:///{db_path}"
+    init_db(db_url)
+    engine = get_engine(db_url)
+    with engine.connect() as c:
+        mode = c.execute(text("PRAGMA journal_mode")).scalar()
+        cols = {row[1] for row in c.execute(text("PRAGMA table_info(jobs)")).fetchall()}
+        status = c.execute(text("SELECT kanban_status FROM jobs WHERE dedup_key='c|t|l'")).scalar()
+    assert str(mode).lower() == "wal"
+    assert "prefilter_reason" in cols
+    assert "posted_at" in cols
+    assert status == "aplicada"
+    engine.dispose()

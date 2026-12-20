@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Job Radar{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-semibold text-slate-100 tracking-tight">Radar de Ofertas</h1>
+      <p class="text-sm text-slate-400 mt-0.5">
+        Pendientes de puntuar: <span class="font-mono text-slate-200">{{ pending_count }}</span>
+        {% if usages %}
+        · Uso hoy:
+        {% for u in usages %}
+          <span class="font-mono text-xs text-slate-300">{{ u.provider }}: {{ u.requests_count }} req / {{ u.jobs_scored_count }} ofertas</span>{% if not loop.last %}, {% endif %}
+        {% endfor %}
+        {% endif %}
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="post" action="/actions/refresh" data-loading-text="Actualizando fuentes...">
+        <button type="submit" class="px-3 py-1.5 rounded-md text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          Refrescar fuentes
+        </button>
+      </form>
+
+      <form method="post" action="/actions/score" class="flex items-center gap-1.5" data-loading-text="Puntuando con IA...">
+        <select name="provider_name" aria-label="Proveedor de IA" class="px-2.5 py-1.5 rounded-md text-sm bg-panel border border-borderSubtle text-slate-200">
+          <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
+          <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI (manual)</option>
+          <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
+        </select>
+        <button type="submit" class="px-3 py-1.5 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition">
+          Puntuar ahora
+        </button>
+      </form>
+    </div>
+  </div>
+
+  {% if banner_message %}
+  <div class="bg-panel border border-emerald-800/60 text-emerald-200 text-sm rounded-lg px-4 py-3">
+    {{ banner_message }}
+  </div>
+  {% endif %}
+
+  {% if recent_runs %}
+  <div class="flex flex-wrap gap-2 text-xs font-mono">
+    {% for r in recent_runs[:6] %}
+    <span class="px-2 py-1 rounded border {% if r.status == 'ok' %}bg-panel border-borderSubtle text-slate-400{% else %}bg-red-950/50 border-red-800/60 text-red-300{% endif %}"
+          title="{{ r.error_message or '' }}">
+      {{ r.source_name }}: +{{ r.inserted_count }} ({{ r.status }})
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form hx-get="/jobs/partial" hx-target="#jobs-container" hx-trigger="keyup changed delay:300ms from:input[type=text], change from:select, change from:input[type=checkbox], change from:input[type=number]"
+        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-10 gap-2 bg-panel border border-borderSubtle p-3 rounded-lg">
+    <input type="text" name="q" aria-label="Buscar ofertas" value="{{ filters.get('q', '') }}" placeholder="Buscar título, empresa, stack..."
+           class="lg:col-span-2 px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+    <input type="text" name="location" aria-label="Filtrar por ubicación" value="{{ filters.get('location', '') }}" placeholder="Ubicación (Valencia, EU...)"
+           class="px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+    <select name="source" aria-label="Filtrar por fuente" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="">Fuente (todas)</option>
+      {% for src in sources_list %}
+      <option value="{{ src }}" {% if filters.get('source') == src %}selected{% endif %}>{{ src }}</option>
+      {% endfor %}
+    </select>
+    <select name="remote_type" aria-label="Filtrar por modalidad" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="">Modalidad (todas)</option>
+      <option value="remote" {% if filters.get('remote_type') == 'remote' %}selected{% endif %}>Remoto</option>
+      <option value="hybrid" {% if filters.get('remote_type') == 'hybrid' %}selected{% endif %}>Híbrido</option>
+      <option value="onsite" {% if filters.get('remote_type') == 'onsite' %}selected{% endif %}>Presencial</option>
+    </select>
+    <select name="verdict" aria-label="Filtrar por veredicto" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="">Veredicto (todos)</option>
+      <option value="aplicar" {% if filters.get('verdict') == 'aplicar' %}selected{% endif %}>Aplicar</option>
+      <option value="guardar" {% if filters.get('verdict') == 'guardar' %}selected{% endif %}>Guardar</option>
+      <option value="descartar" {% if filters.get('verdict') == 'descartar' %}selected{% endif %}>Descartar</option>
+    </select>
+    <select name="kanban_status" aria-label="Filtrar por estado kanban" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="">Estado (todos)</option>
+      {% for st in kanban_states %}
+      <option value="{{ st }}" {% if filters.get('kanban_status') == st %}selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <input type="number" name="min_score" aria-label="Score mínimo" value="{{ filters.get('min_score', '') }}" min="0" max="100" placeholder="Score mín."
+           class="px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+    <select name="max_days" aria-label="Antigüedad máxima" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="1" {% if filters.get('max_days') == '1' %}selected{% endif %}>Últimas 24h</option>
+      <option value="3" {% if filters.get('max_days') == '3' %}selected{% endif %}>Máx. 3 días</option>
+      <option value="7" {% if filters.get('max_days') == '7' %}selected{% endif %}>Máx. 7 días</option>
+      <option value="14" {% if filters.get('max_days') == '14' %}selected{% endif %}>Máx. 14 días</option>
+      <option value="30" {% if filters.get('max_days', '30') == '30' %}selected{% endif %}>Máx. 30 días</option>
+      <option value="60" {% if filters.get('max_days') == '60' %}selected{% endif %}>Máx. 60 días</option>
+      <option value="90" {% if filters.get('max_days') == '90' %}selected{% endif %}>Máx. 90 días</option>
+      <option value="180" {% if filters.get('max_days') == '180' %}selected{% endif %}>Máx. 6 meses</option>
+      <option value="all" {% if filters.get('max_days') == 'all' %}selected{% endif %}>Cualquier fecha</option>
+    </select>
+    <select name="sort" aria-label="Ordenar por" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+      <option value="score" {% if filters.get('sort', 'score') == 'score' %}selected{% endif %}>Orden: Score</option>
+      <option value="recent" {% if filters.get('sort') == 'recent' %}selected{% endif %}>Orden: Recientes</option>
+      <option value="salary" {% if filters.get('sort') == 'salary' %}selected{% endif %}>Orden: Salario</option>
+    </select>
+    <label class="lg:col-span-10 flex items-center gap-2 text-xs text-slate-400 pt-1 cursor-pointer select-none">
+      <input type="checkbox" name="include_filtered" value="1"
+             {% if filters.get('include_filtered') == '1' %}checked{% endif %}
+             class="rounded border-slate-700 bg-canvas text-emerald-500 focus:ring-emerald-500/40" />
+      <span>Mostrar también ofertas descartadas por el prefiltro</span>
+    </label>
+  </form>
+
+  <div id="jobs-container">
+    {% include "partials/job_list.html" %}
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('form[data-loading-text]').forEach((form) => {
+    form.addEventListener('submit', () => {
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = form.dataset.loadingText;
+        btn.classList.add('opacity-70', 'cursor-wait');
+      }
+    });
+  });
+</script>
+{% endblock %}

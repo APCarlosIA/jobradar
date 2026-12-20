@@ -1,0 +1,101 @@
+# Portales de carreras con endpoints públicos JSON/XML
+# Proveedores soportados: greenhouse | lever | ashby | smartrecruiters | recruitee | workable | personio
+# Formato: provider, slug (identificador del board), company (nombre legible)
+
+companies:
+  # --- Greenhouse ---
+  - provider: greenhouse
+    slug: bendingspoons
+    company: Bending Spoons
+  - provider: greenhouse
+    slug: typeform
+    company: Typeform
+  - provider: greenhouse
+    slug: factorial
+    company: Factorial
+  - provider: greenhouse
+    slug: glovo
+    company: Glovo
+  - provider: greenhouse
+    slug: elastic
+    company: Elastic
+  - provider: greenhouse
+    slug: gitlab
+    company: GitLab
+  - provider: greenhouse
+    slug: datadog
+    company: Datadog
+  - provider: greenhouse
+    slug: celonis
+    company: Celonis
+  - provider: greenhouse
+    slug: travelperk
+    company: TravelPerk
+  - provider: greenhouse
+    slug: flywire
+    company: Flywire
+  - provider: greenhouse
+    slug: n26
+    company: N26
+  - provider: greenhouse
+    slug: contentful
+    company: Contentful
+  - provider: greenhouse
+    slug: remotecom
+    company: Remote
+  - provider: greenhouse
+    slug: deepl
+    company: DeepL
+  - provider: greenhouse
+    slug: grafana
+    company: Grafana Labs
+
+  # --- Ashby ---
+  - provider: ashby
+    slug: langfuse
+    company: Langfuse
+  - provider: ashby
+    slug: n8n
+    company: n8n
+  - provider: ashby
+    slug: elevenlabs
+    company: ElevenLabs
+  - provider: ashby
+    slug: posthog
+    company: PostHog
+  - provider: ashby
+    slug: linear
+    company: Linear
+  - provider: ashby
+    slug: vercel
+    company: Vercel
+  - provider: ashby
+    slug: cohere
+    company: Cohere
+
+  # --- Lever ---
+  - provider: lever
+    slug: mistral
+    company: Mistral AI
+  - provider: lever
+    slug: spotify
+    company: Spotify
+  - provider: lever
+    slug: wallapop
+    company: Wallapop
+
+  # --- SmartRecruiters ---
+  - provider: smartrecruiters
+    slug: BoschGroup
+    company: Bosch
+  - provider: smartrecruiters
+    slug: Visa
+    company: Visa
+
+  # --- Recruitee ---
+  - provider: recruitee
+    slug: holded
+    company: Holded
+  - provider: recruitee
+    slug: preply
+    company: Preply

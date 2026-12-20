@@ -1,0 +1,30 @@
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Datos personales y correo
+/profile/
+/inbox/
+
+# Base de datos local
+*.db
+*.sqlite
+*.sqlite3
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# macOS
+.DS_Store
+
+# Externos locales
+superpowers-main/

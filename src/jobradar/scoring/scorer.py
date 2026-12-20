@@ -1,0 +1,210 @@
+"""Orquestación de puntuación por lotes, caché oferta+perfil y registro de uso."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, UTC
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from jobradar.models import Job, JobScoreOutput, LlmUsage, SubScoresSchema
+from jobradar.profile.builder import ProfileSummary
+from jobradar.profile.preferences import Preferences, WeightsConfig
+from jobradar.scoring.prompts import PROMPT_VERSION, build_batch_scoring_prompt, clip_job_description
+from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError
+
+
+def compute_weighted_score(
+    sub: SubScoresSchema,
+    weights: WeightsConfig,
+    verdict: str | None = None,
+    company: str = "",
+    favorite_companies: list[str] | None = None,
+) -> float:
+    """Calcula el score total (0-100) con pesos, bonus de empresa favorita y topes por elegibilidad/veto."""
+    total = (
+        sub.encaje_tecnico * weights.encaje_tecnico
+        + sub.codigo_agentes * weights.codigo_agentes
+        + sub.salario_vs_actual * weights.salario_vs_actual
+        + sub.remoto_flexibilidad * weights.remoto_flexibilidad
+        + sub.crecimiento_producto * weights.crecimiento_producto
+    ) / 100.0
+
+    is_viable = (
+        verdict != "descartar"
+        and sub.remoto_flexibilidad > 40
+        and sub.encaje_tecnico > 35
+        and sub.codigo_agentes > 25
+    )
+    if is_viable and company and favorite_companies:
+        comp_lower = company.lower()
+        if any(fav.lower() in comp_lower for fav in favorite_companies if fav.strip()):
+            total = min(100.0, total + 3.0)
+
+    # Topes duros para evitar que ofertas inviables (EE. UU., Staff/Manager o low-code puro) salgan arriba
+    if sub.remoto_flexibilidad <= 20:
+        total = min(total * 0.55, 42.0)
+    elif sub.remoto_flexibilidad <= 40:
+        total = min(total, 58.0)
+
+    if sub.encaje_tecnico <= 35:
+        total = min(total * 0.65, 45.0)
+
+    if sub.codigo_agentes <= 25:
+        total = min(total, 45.0)
+
+    if verdict == "descartar":
+        total = min(total, 48.0)
+
+    return round(total, 1)
+
+
+def recalculate_stored_scores(db: Session, prefs: Preferences) -> int:
+    """Recalcula `score_total` en ofertas ya puntuadas sin gastar cuota LLM."""
+    scored_jobs = db.scalars(select(Job).where(Job.subscores_json.is_not(None))).all()
+    updated = 0
+    for job in scored_jobs:
+        if job.source.startswith("fixture:"):
+            continue
+        try:
+            sub = SubScoresSchema.model_validate(job.subscores)
+        except ValueError:
+            continue
+        new_score = compute_weighted_score(
+            sub,
+            prefs.weights,
+            verdict=job.verdict,
+            company=job.company,
+            favorite_companies=prefs.favorite_companies,
+        )
+        if job.score_total != new_score:
+            job.score_total = new_score
+            updated += 1
+    db.commit()
+    return updated
+
+
+def compute_score_hash(job: Job, summary: ProfileSummary) -> str:
+    """Hash determinista oferta+perfil+versión de prompt (excluye salarios estimados por LLM)."""
+    sal_min = None if job.salary_is_estimated else job.salary_min
+    sal_max = None if job.salary_is_estimated else job.salary_max
+    sal_cur = None if job.salary_is_estimated else job.salary_currency
+    clipped_desc = clip_job_description(job.description or "")
+    raw = (
+        f"{PROMPT_VERSION}|{job.dedup_key}|{sal_min}|{sal_max}|"
+        f"{sal_cur}|{clipped_desc}|{summary.profile_hash}"
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def get_or_create_usage(db: Session, provider_name: str) -> LlmUsage:
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    usage = db.scalar(
+        select(LlmUsage)
+        .where(LlmUsage.provider == provider_name, LlmUsage.usage_date == today)
+        .limit(1)
+    )
+    if usage is None:
+        usage = LlmUsage(provider=provider_name, usage_date=today, requests_count=0, jobs_scored_count=0)
+        db.add(usage)
+        db.flush()
+    return usage
+
+
+_get_or_create_usage = get_or_create_usage
+
+
+def score_pending_jobs(
+    db: Session,
+    provider: LLMProvider,
+    summary: ProfileSummary,
+    prefs: Preferences,
+    batch_size: int = 25,
+    max_batches: int | None = None,
+) -> int:
+    """Puntúa ofertas `pending_score` en lotes de 20-30. Degrada con elegancia si falla cuota.
+
+    Para `agy` limita a 1 lote por ejecución manual salvo que se indique explícitamente `max_batches`.
+    """
+    candidates = db.scalars(
+        select(Job).where(Job.scoring_status == "pending_score").order_by(Job.id)
+    ).all()
+
+    to_score: list[Job] = []
+    for job in candidates:
+        shash = compute_score_hash(job, summary)
+        if job.score_hash == shash and job.score_total is not None:
+            job.scoring_status = "scored"
+            continue
+        to_score.append(job)
+
+    if not to_score:
+        db.commit()
+        return 0
+
+    usage = _get_or_create_usage(db, provider.name)
+    scored_count = 0
+    effective_max_batches = 1 if (max_batches is None and provider.name == "agy") else max_batches
+    batches_run = 0
+
+    for idx in range(0, len(to_score), batch_size):
+        if effective_max_batches is not None and batches_run >= effective_max_batches:
+            break
+        batches_run += 1
+        batch = to_score[idx : idx + batch_size]
+        prompt = build_batch_scoring_prompt(batch, summary, prefs)
+        try:
+            outputs: list[JobScoreOutput] = provider.score_batch(prompt)
+            usage.requests_count += 1
+            usage.last_error = None
+        except QuotaExhaustedError as exc:
+            usage.requests_count += 1
+            usage.last_error = str(exc)
+            usage.quota_reset_info = exc.reset_info
+            db.commit()
+            break
+        except ProviderError as exc:
+            usage.last_error = str(exc)
+            db.commit()
+            break
+
+        by_id = {out.job_id: out for out in outputs}
+        now = datetime.now(UTC)
+        for job in batch:
+            out = by_id.get(job.id)
+            if out is None:
+                continue
+            job.score_total = compute_weighted_score(
+                out.subpuntuaciones,
+                prefs.weights,
+                verdict=out.veredicto,
+                company=job.company,
+                favorite_companies=prefs.favorite_companies,
+            )
+            job.subscores_json = json.dumps(out.subpuntuaciones.model_dump())
+            job.reasons_json = json.dumps(out.razones)
+            job.risks_json = json.dumps(out.riesgos)
+            job.skills_missing_json = json.dumps(out.skills_que_faltan)
+            job.verdict = out.veredicto
+            job.comparison_sentence = out.comparacion_actual
+            job.scored_by_provider = provider.name
+            job.scored_at = now
+            if (job.salary_min is None or job.salary_is_estimated) and (
+                out.salario_estimado_min is not None or out.salario_estimado_max is not None
+            ):
+                job.salary_min = out.salario_estimado_min if out.salario_estimado_min is not None else out.salario_estimado_max
+                job.salary_max = out.salario_estimado_max if out.salario_estimado_max is not None else out.salario_estimado_min
+                job.salary_currency = "EUR"
+                job.salary_is_estimated = True
+
+            job.score_hash = compute_score_hash(job, summary)
+            job.scoring_status = "scored"
+
+            scored_count += 1
+            usage.jobs_scored_count += 1
+
+        db.commit()
+
+    return scored_count

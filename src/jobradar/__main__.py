@@ -1,0 +1,83 @@
+"""Punto de entrada CLI: `python -m jobradar <comando>`."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+import uvicorn
+
+from jobradar.config import BASE_DIR, get_settings
+from jobradar.db import get_session_factory, init_db
+from jobradar.fixtures_loader import load_sample_fixtures_if_empty
+
+
+def cmd_init_db() -> int:
+    """Inicializa la base de datos SQLite y carga fixtures si está vacía."""
+    init_db()
+    factory = get_session_factory()
+    with factory() as db:
+        loaded = load_sample_fixtures_if_empty(db)
+    print(f"DB inicializada. Ofertas de ejemplo cargadas: {loaded}")
+    return 0
+
+
+def cmd_serve() -> int:
+    """Arranca el servidor local exclusivamente en 127.0.0.1."""
+    settings = get_settings()
+    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False)
+    return 0
+
+
+def cmd_launch() -> int:
+    """Comando global `joboffers`: inicializa DB, abre el navegador y lanza la web."""
+    os.chdir(BASE_DIR)
+    cmd_init_db()
+    settings = get_settings()
+    url = f"http://127.0.0.1:{settings.port}"
+    print(f"Iniciando Job Radar en {url} ...")
+
+    def _open_browser() -> None:
+        time.sleep(1.2)
+        if sys.platform == "darwin":
+            subprocess.run(["open", url], check=False)
+        else:
+            webbrowser.open(url)
+
+    threading.Thread(target=_open_browser, daemon=True).start()
+    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="jobradar", description="Job Radar CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init-db", help="Inicializa SQLite y carga datos de ejemplo si está vacía")
+    sub.add_parser("serve", help="Inicia la web local en 127.0.0.1:8000")
+
+    profile_parser = sub.add_parser("profile", help="Gestión del perfil del candidato")
+    profile_sub = profile_parser.add_subparsers(dest="profile_action", required=True)
+    profile_sub.add_parser("build", help="Genera profile/profile_summary.json")
+
+    args = parser.parse_args(argv)
+    if args.command == "init-db":
+        return cmd_init_db()
+    if args.command == "serve":
+        return cmd_serve()
+    if args.command == "profile" and args.profile_action == "build":
+        from jobradar.profile.builder import build_profile_summary
+
+        summary = build_profile_summary()
+        print(f"Perfil generado: {len(summary.skills)} skills, seniority={summary.seniority}")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

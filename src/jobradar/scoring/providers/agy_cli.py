@@ -1,0 +1,90 @@
+"""AgyCliProvider: ejecuta `agy -p --output-format json` como subproceso oficial."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+
+from jobradar.models import JobScoreOutput
+from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
+
+QUOTA_PATTERNS = ("quota", "rate limit", "limit reached", "exhausted", "429", "cuota")
+RESET_RE = re.compile(
+    r"(?:resets?\s+(?:at|in)\s+|try again in\s+)([^\n.;]+)",
+    flags=re.IGNORECASE,
+)
+
+
+class AgyCliProvider(LLMProvider):
+    """Proveedor manual basado en el binario oficial `agy`.
+
+    No lee ni reenvía tokens OAuth ni llama a endpoints internos; solo invoca
+    `agy -p --output-format json` en un único subproceso por petición manual.
+    """
+
+    name = "agy"
+
+    def __init__(
+        self,
+        agy_bin: str = "agy",
+        model: str = "gemini-helium-medium",
+        timeout_sec: int = 120,
+    ) -> None:
+        self.agy_bin = agy_bin
+        self.model = model
+        self.timeout_sec = timeout_sec
+
+    def _run_once(self, prompt: str) -> str:
+        cmd = [self.agy_bin, "--output-format", "json"]
+        if self.model:
+            cmd.extend(["--model", self.model])
+        cmd.extend(["-p", prompt])
+        try:
+            proc = subprocess.run(
+                cmd,
+                text=True,
+                capture_output=True,
+                timeout=self.timeout_sec,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise ProviderError(
+                f"No se encontró el binario '{self.agy_bin}' en el PATH. "
+                "Instala Antigravity CLI (`agy`) e inicia sesión antes de usarlo."
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ProviderError("Tiempo de espera agotado al ejecutar `agy`.") from exc
+
+        combined_err = f"{proc.stderr or ''}\n{proc.stdout or ''}".strip()
+        lower_err = combined_err.lower()
+
+        if proc.returncode != 0:
+            if any(p in lower_err for p in QUOTA_PATTERNS):
+                match = RESET_RE.search(combined_err)
+                reset_info = match.group(1).strip() if match else None
+                raise QuotaExhaustedError(
+                    "Cuota de `agy` agotada. Deteniendo ejecución sin reintentos.",
+                    reset_info=reset_info,
+                )
+            raise ProviderError(f"`agy` falló (código {proc.returncode}): {combined_err[:300]}")
+
+        raw_out = (proc.stdout or "").strip()
+        if not raw_out and any(p in (proc.stderr or "").lower() for p in QUOTA_PATTERNS):
+            raise QuotaExhaustedError("Cuota de `agy` agotada. Deteniendo ejecución sin reintentos.")
+        try:
+            envelope = json.loads(raw_out)
+            if isinstance(envelope, dict):
+                for key in ("result", "response", "text", "output", "content"):
+                    if key in envelope and isinstance(envelope[key], str):
+                        return envelope[key]
+        except json.JSONDecodeError:
+            pass
+        return raw_out
+
+    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+        raw = self._run_once(prompt)
+        return extract_json_array(raw)
+
+    def generate_text(self, prompt: str) -> str:
+        return self._run_once(prompt)

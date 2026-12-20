@@ -1,0 +1,81 @@
+"""Aplicación FastAPI y ciclo de vida (DB + fixtures + scheduler opcional)."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from jobradar.config import get_settings
+from jobradar.db import get_session_factory, init_db
+from jobradar.fixtures_loader import load_sample_fixtures_if_empty
+from jobradar.web.routes import router
+from jobradar.web.scheduler import create_scheduler_if_enabled
+
+WEB_DIR = Path(__file__).resolve().parent
+TEMPLATES_DIR = WEB_DIR / "templates"
+STATIC_DIR = WEB_DIR / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Inicializa DB, carga fixtures si está vacía y arranca scheduler si está habilitado."""
+    init_db()
+    factory = get_session_factory()
+    with factory() as db:
+        load_sample_fixtures_if_empty(db)
+    scheduler = create_scheduler_if_enabled()
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
+
+
+def _is_local_origin(origin_or_ref: str) -> bool:
+    parsed = urlparse(origin_or_ref.strip())
+    return parsed.scheme in {"http", "https"} and (parsed.hostname or "").lower() in {
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    }
+
+
+def create_app() -> FastAPI:
+    """Construye la aplicación FastAPI."""
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    app = FastAPI(title="Job Radar", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def _local_security_middleware(request: Request, call_next):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            referer = request.headers.get("referer")
+            sec_fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
+            if sec_fetch_site and sec_fetch_site not in {"same-origin", "same-site", "none"}:
+                return PlainTextResponse("Cross-site request blocked", status_code=403)
+            if origin and not _is_local_origin(origin):
+                return PlainTextResponse("Invalid Origin", status_code=403)
+            if not origin and referer and not _is_local_origin(referer):
+                return PlainTextResponse("Invalid Referer", status_code=403)
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
+    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates.env.globals["get_app_port"] = lambda: get_settings().port
+    app.state.templates = templates
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.include_router(router)
+    return app
+
+
+app = create_app()

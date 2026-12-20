@@ -1,0 +1,136 @@
+"""Deduplicación por URL canónica y por (empresa, título normalizado, ubicación)."""
+
+from __future__ import annotations
+
+from datetime import datetime, UTC
+import re
+import unicodedata
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from jobradar.models import Job
+from jobradar.sources.base import RawJob
+
+TRACKING_PARAMS = {
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "trk",
+    "trackingid",
+    "ref",
+    "source",
+    "gh_src",
+    "lever-source",
+    "fbclid",
+    "gclid",
+    "mc_cid",
+    "mc_eid",
+    "li_fat_id",
+}
+
+_REMOTE_LOC_TOKENS = {"remote", "remoto", "teletrabajo", "anywhere", "worldwide", "global"}
+
+
+def _normalize_text(value: str) -> str:
+    text = unicodedata.normalize("NFKD", value or "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.lower().replace(".", "")
+    text = re.sub(r"[^a-z0-9\s]", " ", text)
+    return " ".join(text.split())
+
+
+def canonicalize_url(url: str | None) -> str | None:
+    """Normaliza una URL http/https eliminando parámetros de tracking y barra final redundante."""
+    if not url or not url.strip():
+        return None
+    parsed = urlparse(url.strip())
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+
+    clean_query = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+        if k.lower() not in TRACKING_PARAMS
+    ]
+    path = parsed.path.rstrip("/") or "/"
+    return urlunparse(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            path,
+            "",
+            urlencode(sorted(clean_query)),
+            "",
+        )
+    )
+
+
+def _normalize_location_for_dedup(location: str) -> str:
+    norm = _normalize_text(location)
+    if not norm:
+        return "desconocida"
+    tokens = set(norm.split())
+    if tokens & _REMOTE_LOC_TOKENS:
+        return "remote"
+    return norm
+
+
+def build_dedup_key(company: str, title: str, location: str) -> str:
+    """Construye la clave determinista `(empresa|título|ubicación)` normalizada."""
+    return f"{_normalize_text(company)}|{_normalize_text(title)}|{_normalize_location_for_dedup(location)}"[:295]
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
+    """Inserta ofertas evitando duplicados por URL canónica o `dedup_key`.
+
+    Devuelve `(insertadas, duplicadas)`.
+    """
+    inserted = 0
+    duplicates = 0
+
+    for item in raw_jobs:
+        canon_url = canonicalize_url(item.url)
+        dedup_key = build_dedup_key(item.company, item.title, item.location)
+
+        existing = db.scalar(select(Job).where(Job.dedup_key == dedup_key).limit(1))
+        if existing is None and canon_url:
+            existing = db.scalar(select(Job).where(Job.canonical_url == canon_url).limit(1))
+
+        if existing is not None:
+            if item.posted_at is not None:
+                new_dt = _as_utc(item.posted_at)
+                old_dt = _as_utc(existing.posted_at) if existing.posted_at else None
+                if old_dt is None or new_dt > old_dt:
+                    existing.posted_at = new_dt
+            duplicates += 1
+            continue
+
+        job = Job(
+            source=item.source,
+            external_id=item.external_id,
+            canonical_url=canon_url,
+            dedup_key=dedup_key,
+            title=item.title.strip()[:245],
+            company=item.company.strip()[:175],
+            location=item.location.strip()[:175],
+            remote_type=item.remote_type,
+            description=item.description,
+            salary_min=item.salary_min,
+            salary_max=item.salary_max,
+            salary_currency=item.salary_currency,
+            posted_at=_as_utc(item.posted_at) if item.posted_at is not None else None,
+        )
+        db.add(job)
+        db.flush()
+        inserted += 1
+
+    db.commit()
+    return inserted, duplicates
