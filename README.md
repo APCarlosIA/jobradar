@@ -1,5 +1,8 @@
 # Job Radar
 
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+[![CI](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml)
+
 Aplicación web **100 % local** (`FastAPI + HTMX + SQLite WAL`, escuchando solo en `127.0.0.1`) que reúne ofertas de empleo desde **14 fuentes abiertas/ATS** (Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio, Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads, Hacker News Hiring, Adzuna, Jooble, InfoJobs, JSearch), alertas de LinkedIn por correo/archivo y entrada manual; las filtra por reglas de coste cero y las puntúa contra tu perfil técnico anonimizado mediante salidas estructuradas de LLM.
 
 ---
