@@ -84,7 +84,7 @@ class ATSSource(JobSource):
             return [], None
         try:
             return fetcher(slug, company, client=client), None
-        except (httpx.HTTPError, ET.ParseError, ValueError) as exc:
+        except (httpx.HTTPError, ET.ParseError, ValueError, AttributeError, TypeError) as exc:  # JSON con forma inesperada
             err_note = f"{provider}:{slug} ({type(exc).__name__})"
             logger.warning("Error consultando ATS %s: %s", err_note, exc)
             return [], err_note

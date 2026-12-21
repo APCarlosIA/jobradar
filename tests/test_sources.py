@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from jobradar.config import get_settings
 from jobradar.sources.ats import ATSSource
 from jobradar.sources.base import RawJob, clean_html
 from jobradar.sources.hackernews import HackerNewsHiringSource
@@ -304,9 +305,13 @@ def test_smartrecruiters_and_recruitee_ats_parsers(monkeypatch) -> None:
 
 def test_jooble_infojobs_jsearch_skip_when_no_keys(monkeypatch) -> None:
     monkeypatch.setenv("JOOBLE_API_KEY", "")
+    get_settings.cache_clear()
     monkeypatch.setenv("INFOJOBS_CLIENT_ID", "")
+    get_settings.cache_clear()
     monkeypatch.setenv("INFOJOBS_CLIENT_SECRET", "")
+    get_settings.cache_clear()
     monkeypatch.setenv("RAPIDAPI_KEY", "")
+    get_settings.cache_clear()
     assert JoobleSource().fetch() == []
     assert InfoJobsSource().fetch() == []
     assert JSearchSource().fetch() == []
@@ -314,6 +319,7 @@ def test_jooble_infojobs_jsearch_skip_when_no_keys(monkeypatch) -> None:
 
 def test_jooble_infojobs_jsearch_parse_responses(monkeypatch) -> None:
     monkeypatch.setenv("JOOBLE_API_KEY", "test-jooble-key")
+    get_settings.cache_clear()
     jooble_resp = MagicMock()
     jooble_resp.json.return_value = {
         "jobs": [
@@ -337,7 +343,10 @@ def test_jooble_infojobs_jsearch_parse_responses(monkeypatch) -> None:
     assert j_jobs[0].source == "jooble"
 
     monkeypatch.setenv("INFOJOBS_CLIENT_ID", "cid")
+
+    get_settings.cache_clear()
     monkeypatch.setenv("INFOJOBS_CLIENT_SECRET", "csec")
+    get_settings.cache_clear()
     ij_resp = MagicMock()
     ij_resp.json.return_value = {
         "offers": [
@@ -366,6 +375,8 @@ def test_jooble_infojobs_jsearch_parse_responses(monkeypatch) -> None:
     assert ij_jobs[0].salary_min == 36000
 
     monkeypatch.setenv("RAPIDAPI_KEY", "rapid-test-key")
+
+    get_settings.cache_clear()
     js_resp = MagicMock()
     js_resp.json.return_value = {
         "data": {
@@ -441,7 +452,7 @@ def test_robots_fail_closed_and_linkedin_denylist(monkeypatch) -> None:
         called = True
         raise AssertionError("No debía hacer GET")
 
-    monkeypatch.setattr("jobradar.sources.manual.httpx.get", _should_not_fetch)
+    monkeypatch.setattr("jobradar.sources.manual.httpx.stream", _should_not_fetch)
     job_li = build_manual_job(title="AI Eng", company="Corp", url="https://www.linkedin.com/jobs/view/999")
     assert called is False
     assert "linkedin" in job_li.description.lower()
@@ -457,12 +468,16 @@ def test_manual_fetch_blocks_redirect_to_loopback_or_linkedin(monkeypatch) -> No
 
     monkeypatch.setattr("jobradar.sources.manual.is_allowed_by_robots", lambda _u: True)
 
-    def _redirect_to_local(url, **_kw):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _redirect_to_local(_method, url, **_kw):
         if "public.example.com" in url:
-            return SimpleNamespace(status_code=302, headers={"location": "http://127.0.0.1:8000/health"}, content=b"", text="")
+            yield SimpleNamespace(status_code=302, headers={"location": "http://127.0.0.1:8000/health"})
+            return
         raise AssertionError("No debía seguir redirección a 127.0.0.1")
 
-    monkeypatch.setattr("jobradar.sources.manual.httpx.get", _redirect_to_local)
+    monkeypatch.setattr("jobradar.sources.manual.httpx.stream", _redirect_to_local)
     job = build_manual_job(title="AI Eng", company="Corp", url="https://public.example.com/go")
     assert "no permitida" in job.description.lower() or "bloqueada" in job.description.lower()
 

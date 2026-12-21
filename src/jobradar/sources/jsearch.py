@@ -29,6 +29,7 @@ class JSearchSource(JobSource):
     )
 
     def __init__(self) -> None:
+        self.last_errors: list[str] = []
         self._limiter = RateLimiter(0.5)
 
     def fetch(self) -> list[RawJob]:
@@ -45,11 +46,19 @@ class JSearchSource(JobSource):
 
         seen: set[str] = set()
         jobs: list[RawJob] = []
+        self.last_errors = []
+        last_exc: httpx.HTTPError | None = None
 
         for params in self.QUERIES:
             self._limiter.wait()
-            resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=20.0)
-            resp.raise_for_status()
+            try:
+                resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=20.0)
+                resp.raise_for_status()
+            except httpx.HTTPError as exc:
+                # Una consulta fallida no descarta los resultados de las demás
+                last_exc = exc
+                self.last_errors.append(f"jsearch:{str(params.get('query'))[:40]} ({type(exc).__name__})")
+                continue
             payload = resp.json()
             raw_data = payload.get("data") if isinstance(payload, dict) else []
             if isinstance(raw_data, dict):
@@ -104,4 +113,6 @@ class JSearchSource(JobSource):
                     )
                 )
 
+        if not jobs and last_exc is not None:
+            raise last_exc
         return jobs

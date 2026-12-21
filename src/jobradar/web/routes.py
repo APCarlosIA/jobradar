@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, UTC
 import math
 import re
@@ -9,7 +10,7 @@ from urllib.parse import quote_plus, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import desc, func, literal_column, or_, select, text
+from sqlalchemy import desc, func, literal_column, or_, select, text, update
 from sqlalchemy.orm import Session, defer
 
 from jobradar.analytics import build_market_report, render_market_markdown
@@ -24,7 +25,7 @@ from jobradar.generation.projects import (
 from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
-from jobradar.profile.builder import build_profile_summary
+from jobradar.profile.builder import build_profile_summary, has_profile_text
 from jobradar.profile.preferences import (
     AnonymizeConfig,
     LocationsConfig,
@@ -41,9 +42,20 @@ from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import recalculate_stored_scores_if_needed, score_pending_jobs
 from jobradar.sources.manual import build_manual_job
-from jobradar.web.refresh_manager import refresh_manager
+from jobradar.web.refresh_manager import pipeline_lock, refresh_manager
 
 router = APIRouter()
+
+_NO_PROFILE_MSG = (
+    "Configura tu perfil en /profile (texto de CV, LinkedIn o proyectos y tu nombre a ocultar) "
+    "antes de puntuar o generar documentos."
+)
+
+
+def _require_profile_text() -> None:
+    """Evita enviar al LLM un perfil vacío o de relleno (veracidad de cartas/CV)."""
+    if not has_profile_text():
+        raise ProviderError(_NO_PROFILE_MSG)
 
 
 _FTS_TOKEN_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
@@ -321,14 +333,7 @@ def action_refresh(request: Request) -> HTMLResponse | RedirectResponse:
     if request.headers.get("HX-Request"):
         if not started and state.running:
             msg = f"Ya hay un refresco en curso ({state.completed}/{state.total})."
-            state = type(state)(
-                running=state.running,
-                completed=state.completed,
-                total=state.total,
-                current_source=state.current_source,
-                message=msg,
-                is_error=state.is_error,
-            )
+            state = replace(state, message=msg)
         return request.app.state.templates.TemplateResponse(
             request, "partials/refresh_status.html", {"refresh_state": state}
         )
@@ -354,12 +359,24 @@ def action_score(
     provider_name: str = Form("gemini"),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
-    prefs = load_preferences()
-    run_prefilter_if_needed(db, prefs)
-    recalculate_stored_scores_if_needed(db, prefs)
-    summary = build_profile_summary()
-    provider = get_provider(provider_name)
-    scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+    if not has_profile_text():
+        return RedirectResponse(url=f"/?msg={quote_plus(_NO_PROFILE_MSG)}", status_code=303)
+    if not pipeline_lock.acquire(blocking=False):
+        return RedirectResponse(url=f"/?msg={quote_plus('Hay un refresco en curso; espera a que termine.')}", status_code=303)
+    try:
+        # Reintento manual: las ofertas rendidas tras 3 fallos (p. ej. cuota) vuelven a la cola
+        db.execute(
+            update(Job).where(Job.scoring_status == "score_failed").values(scoring_status="pending_score", score_attempts=0)
+        )
+        db.commit()
+        prefs = load_preferences()
+        run_prefilter_if_needed(db, prefs)
+        recalculate_stored_scores_if_needed(db, prefs)
+        summary = build_profile_summary()
+        provider = get_provider(provider_name)
+        scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+    finally:
+        pipeline_lock.release()
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     usage = db.scalar(
@@ -462,6 +479,7 @@ def generate_job_doc(
         raise HTTPException(status_code=400, detail=f"Tipo de documento no válido: {doc_type}")
 
     try:
+        _require_profile_text()
         provider = get_provider(provider_name)
         summary = build_profile_summary()
         generate_document(db, job=job, doc_type=doc_type, provider=provider, summary=summary)
@@ -499,6 +517,7 @@ def generate_quick_apply_pack(
         )
 
     try:
+        _require_profile_text()
         provider = get_provider(provider_name)
         summary = build_profile_summary()
         for dt in missing:
@@ -630,6 +649,7 @@ def generate_gap_projects(
     db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     try:
+        _require_profile_text()
         provider = get_provider(provider_name)
         summary = build_profile_summary()
         created = generate_project_proposals(
@@ -770,6 +790,10 @@ async def profile_save(
     current_prefs = load_preferences(pdir)
 
     try:
+        if not candidate_name.strip():
+            raise ValueError(
+                "Indica tu nombre completo en 'Nombre a ocultar (PII)': se elimina antes de enviar tu CV al modelo."
+            )
         weights = WeightsConfig(
             encaje_tecnico=w_encaje_tecnico,
             codigo_agentes=w_codigo_agentes,
@@ -864,10 +888,13 @@ async def profile_save(
 
     if cv_upload_bytes is not None:
         if cv_upload_ext == ".pdf":
+            (pdir / "cv.md").unlink(missing_ok=True)  # el extractor prefiere cv.pdf: evita CVs duplicados
             (pdir / "cv.pdf").write_bytes(cv_upload_bytes)
         else:
+            (pdir / "cv.pdf").unlink(missing_ok=True)
             (pdir / "cv.md").write_text(cv_upload_bytes.decode("utf-8", errors="replace"), encoding="utf-8")
     elif cv_text.strip():
+        (pdir / "cv.pdf").unlink(missing_ok=True)  # si no, cv.pdf antiguo taparía el texto nuevo
         (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
 
     if linkedin_text.strip():

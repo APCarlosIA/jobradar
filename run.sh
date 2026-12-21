@@ -29,4 +29,4 @@ if command -v open >/dev/null 2>&1; then
   (sleep 1.5 && open "$URL") >/dev/null 2>&1 &
 fi
 
-exec uv run uvicorn jobradar.web.app:app --host 127.0.0.1 --port "$PORT_VAL"
+exec uv run uvicorn jobradar.web.app:app --no-access-log --host 127.0.0.1 --port "$PORT_VAL"

@@ -16,10 +16,11 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from bs4 import BeautifulSoup
 
 from jobradar.config import get_settings
-from jobradar.sources.base import JobSource, RawJob, infer_remote_type, parse_datetime
+from jobradar.sources.base import JobSource, RawJob, infer_remote_type, parse_datetime, sanitize_error_message
 
 logger = logging.getLogger(__name__)
 IMAP_PROCESSED_FOLDER = "JobRadar/Processed"
+_IMAP_MAX_MESSAGES = 100
 
 
 def _clean_linkedin_url(href: str) -> str:
@@ -117,12 +118,14 @@ class LinkedInEmailSource(JobSource):
     def __init__(self, inbox_dir: Path | None = None) -> None:
         self.inbox_dir = inbox_dir
         self._pending_imap_ids: list[bytes] = []
+        self.last_errors: list[str] = []
 
     def fetch(self) -> list[RawJob]:
         settings = get_settings()
         idir = self.inbox_dir or settings.inbox_dir
         jobs: list[RawJob] = []
         self._pending_imap_ids = []
+        self.last_errors = []
 
         if idir.exists():
             for path in sorted(idir.iterdir()):
@@ -132,7 +135,12 @@ class LinkedInEmailSource(JobSource):
                     jobs.extend(parse_linkedin_html(path.read_text(encoding="utf-8", errors="replace")))
 
         if settings.imap_user and settings.imap_password:
-            jobs.extend(self._fetch_imap(settings))
+            try:
+                jobs.extend(self._fetch_imap(settings))
+            except (imaplib.IMAP4.error, OSError) as exc:
+                # IMAP caído no debe descartar las alertas ya leídas de inbox/
+                self.last_errors.append(f"imap ({type(exc).__name__})")
+                logger.warning("IMAP no disponible: %s", sanitize_error_message(exc))
 
         return jobs
 
@@ -144,7 +152,7 @@ class LinkedInEmailSource(JobSource):
             status, data = client.uid("search", None, '(FROM "jobalerts-noreply@linkedin.com")')
             if status != "OK" or not data or not data[0]:
                 return []
-            uids = data[0].split()[-20:]
+            uids = data[0].split()[-_IMAP_MAX_MESSAGES:]
             for uid in uids:
                 res_status, msg_data = client.uid("fetch", uid, "(RFC822)")
                 if res_status == "OK" and msg_data and isinstance(msg_data[0], tuple):
@@ -183,4 +191,4 @@ class LinkedInEmailSource(JobSource):
                     client.expunge()
                 logger.info("Movidos %s correos de LinkedIn a %s", moved, IMAP_PROCESSED_FOLDER)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("No se pudieron mover correos procesados en IMAP: %s", exc)
+            logger.warning("No se pudieron mover correos procesados en IMAP: %s", sanitize_error_message(exc))

@@ -16,11 +16,11 @@ from jobradar.sources.base import (
     is_allowed_by_robots,
     is_blocked_domain,
     is_safe_external_url,
+    response_peer_is_public,
 )
 
 MAX_REDIRECTS = 5
 MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024
-_ORIGINAL_HTTPX_GET = httpx.get
 
 
 def _fetch_safe_html(start_url: str) -> tuple[str | None, str | None]:
@@ -37,16 +37,6 @@ def _fetch_safe_html(start_url: str) -> tuple[str | None, str | None]:
         if not is_allowed_by_robots(current):
             return None, f"URL bloqueada por robots.txt ({current}). Pega la descripción manualmente."
 
-        if httpx.get is not _ORIGINAL_HTTPX_GET:
-            resp = httpx.get(current, headers={"User-Agent": USER_AGENT}, timeout=12.0, follow_redirects=False)
-            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
-                current = urljoin(current, resp.headers["location"])
-                continue
-            resp.raise_for_status()
-            if len(resp.content) > MAX_DOWNLOAD_BYTES:
-                return resp.content[:MAX_DOWNLOAD_BYTES].decode("utf-8", errors="replace"), None
-            return resp.text, None
-
         with httpx.stream(
             "GET",
             current,
@@ -54,6 +44,8 @@ def _fetch_safe_html(start_url: str) -> tuple[str | None, str | None]:
             timeout=12.0,
             follow_redirects=False,
         ) as resp:
+            if not response_peer_is_public(resp):
+                return None, f"URL no permitida o bloqueada por seguridad ({current}). Pega la descripción manualmente."
             if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
                 current = urljoin(current, resp.headers["location"])
                 continue

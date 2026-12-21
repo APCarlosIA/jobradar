@@ -91,7 +91,7 @@ def format_profile_sections(
 
 def _extract_skills(combined_text: str) -> list[str]:
     found = [name for name, pattern in SKILL_PATTERNS if pattern.search(combined_text)]
-    return found or ["Python", "AI Agents", "Azure", "Power Platform", "Copilot Studio", "MCP", "RAG", "n8n"]
+    return found
 
 
 def _extract_github_links(text: str) -> list[str]:
@@ -121,6 +121,16 @@ def compute_profile_hash(sanitized_context: str, prefs: Preferences) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
+def has_profile_text(profile_dir: Path | None = None) -> bool:
+    """True si hay texto extraído (no solo ficheros) y, con anonimización activa, un nombre que redactar."""
+    pdir = profile_dir or get_settings().profile_dir
+    if not any(load_raw_profile(pdir).values()):
+        return False
+    anon = load_preferences(pdir).anonymize
+    name = anon.candidate_name.strip()
+    return not anon.enabled or (bool(name) and name != "Tu Nombre Completo")  # placeholder de la plantilla
+
+
 def build_profile_summary(
     profile_dir: Path | None = None,
 ) -> ProfileSummary:
@@ -138,8 +148,7 @@ def build_profile_summary(
     if not combined:
         combined = (
             f"Puesto actual: {prefs.anonymize.keep_current_role}. "
-            f"Ubicación: {prefs.anonymize.keep_city}. "
-            "Ingeniero informático. Proyectos personales: agentes en Python, MCP, n8n y RAG."
+            f"Ubicación: {prefs.anonymize.keep_city}. Sin CV ni proyectos cargados."
         )
 
     if prefs.anonymize.enabled:

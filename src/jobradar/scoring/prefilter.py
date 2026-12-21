@@ -396,10 +396,9 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
 
         ok, reason = evaluate_prefilter(job, prefs)
         if ok:
-            if job.score_total is not None:
-                job.scoring_status = "scored"
-            else:
-                job.scoring_status = "pending_score"
+            # Solo transita desde estados del prefiltro: no pisar `pending_score` re-encolado ni `score_failed`
+            if job.scoring_status in ("pending_prefilter", "filtered_out"):
+                job.scoring_status = "scored" if job.score_total is not None else "pending_score"
             job.prefilter_reason = None
             passed_count += 1
         else:

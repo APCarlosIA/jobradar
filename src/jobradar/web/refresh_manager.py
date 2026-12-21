@@ -13,6 +13,9 @@ from jobradar.scoring.prefilter import run_prefilter
 
 logger = logging.getLogger(__name__)
 
+# Exclusión mutua entre refresco manual, refresco programado y scoring manual (evita inserts duplicados y doble coste LLM)
+pipeline_lock = threading.Lock()
+
 
 @dataclass(frozen=True)
 class RefreshState:
@@ -69,7 +72,7 @@ class RefreshManager:
     def _run_worker(self) -> None:
         try:
             factory = get_session_factory()
-            with factory() as db:
+            with pipeline_lock, factory() as db:
                 runs = run_ingestion(db, on_progress=self._on_progress)
                 prefs = load_preferences()
                 passed, filtered = run_prefilter(db, prefs)

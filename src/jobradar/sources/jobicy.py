@@ -27,21 +27,30 @@ class JobicySource(JobSource):
     )
 
     def __init__(self) -> None:
+        self.last_errors: list[str] = []
         self._limiter = RateLimiter(0.35)
 
     def fetch(self) -> list[RawJob]:
         seen_ids: set[str] = set()
         jobs: list[RawJob] = []
+        self.last_errors = []
+        last_exc: httpx.HTTPError | None = None
 
         for params in self.QUERIES:
             self._limiter.wait()
-            resp = httpx.get(
-                self.API_URL,
-                params=params,
-                headers={"User-Agent": USER_AGENT},
-                timeout=15.0,
-            )
-            resp.raise_for_status()
+            try:
+                resp = httpx.get(
+                    self.API_URL,
+                    params=params,
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=15.0,
+                )
+                resp.raise_for_status()
+            except httpx.HTTPError as exc:
+                # Una consulta fallida no descarta los resultados de las demás
+                last_exc = exc
+                self.last_errors.append(f"jobicy:{params} ({type(exc).__name__})")
+                continue
             payload = resp.json()
             items = payload.get("jobs", []) if isinstance(payload, dict) else []
 
@@ -78,4 +87,6 @@ class JobicySource(JobSource):
                     )
                 )
 
+        if not jobs and last_exc is not None:
+            raise last_exc
         return jobs

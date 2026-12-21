@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hashlib
+import os
+import secrets
+import time
 import hmac
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -21,6 +25,7 @@ from jobradar.web.scheduler import create_scheduler_if_enabled
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
+AUTH_COOKIE = "jobradar_auth"
 
 
 @asynccontextmanager
@@ -53,6 +58,27 @@ def _is_local_origin(origin_or_ref: str, expected_netloc: str | None = None) -> 
     return True
 
 
+_COOKIE_KEY = os.urandom(32)
+_TICKETS: dict[str, float] = {}  # ticket de login de un solo uso (lanzador) -> caducidad monotónica
+
+
+def mint_login_ticket() -> str:
+    """Ticket válido 60 s y de un solo uso: evita dejar el token real en el historial del navegador."""
+    ticket = secrets.token_urlsafe(24)
+    _TICKETS[ticket] = time.monotonic() + 60
+    return ticket
+
+
+def _consume_ticket(ticket: str) -> bool:
+    expiry = _TICKETS.pop(ticket, 0.0)
+    return bool(ticket) and expiry > time.monotonic()
+
+
+def _cookie_value(token: str) -> str:
+    """La cookie guarda un HMAC con clave aleatoria por proceso (se invalida al reiniciar), no el token."""
+    return hmac.new(_COOKIE_KEY, token.encode(), hashlib.sha256).hexdigest()
+
+
 def create_app() -> FastAPI:
     """Construye la aplicación FastAPI."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -61,14 +87,26 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def _local_security_middleware(request: Request, call_next):
         expected_token = (get_settings().app_auth_token or "").strip()
+        # Sin token, solo hosts locales: frena DNS rebinding (un dominio ajeno apuntando a 127.0.0.1)
+        if not expected_token and request.url.hostname not in {"127.0.0.1", "localhost", "::1", "testserver"}:
+            return PlainTextResponse("Host no permitido sin APP_AUTH_TOKEN", status_code=403)
         if expected_token and request.url.path != "/health":
             auth_header = (request.headers.get("authorization") or "").strip()
             bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
             header_token = (request.headers.get("x-auth-token") or "").strip()
+            cookie_ok = hmac.compare_digest((request.cookies.get(AUTH_COOKIE) or "").encode(), _cookie_value(expected_token).encode())
             provided = bearer_token or header_token
-            if not provided or not hmac.compare_digest(provided, expected_token):
+            if not cookie_ok and not (provided and hmac.compare_digest(provided.encode(), expected_token.encode())):
+                # Acceso desde navegador: `/?token=...` una vez guarda una cookie HttpOnly y redirige limpio
+                query_token = (request.query_params.get("token") or "").strip()
+                ticket = request.query_params.get("ticket") or ""
+                token_ok = bool(query_token) and hmac.compare_digest(query_token.encode(), expected_token.encode())
+                if request.method == "GET" and (token_ok or _consume_ticket(ticket)):
+                    resp = RedirectResponse(url="/" + request.url.path.lstrip("/"), status_code=303)  # evita //host (open redirect)
+                    resp.set_cookie(AUTH_COOKIE, _cookie_value(expected_token), httponly=True, samesite="strict", path="/")
+                    return resp
                 return PlainTextResponse(
-                    "Unauthorized",
+                    "Unauthorized. En el navegador abre /?token=<APP_AUTH_TOKEN> una vez.",
                     status_code=401,
                     headers={"WWW-Authenticate": "Bearer"},
                 )

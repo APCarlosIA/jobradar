@@ -26,6 +26,16 @@ from jobradar.scoring.providers.base import (
 )
 
 
+MAX_SCORE_ATTEMPTS = 3
+
+
+def _register_failed_attempt(job: Job) -> None:
+    """Cuenta un intento fallido; tras `MAX_SCORE_ATTEMPTS` la oferta sale de la cola para no bloquearla."""
+    job.score_attempts = (job.score_attempts or 0) + 1
+    if job.score_attempts >= MAX_SCORE_ATTEMPTS:
+        job.scoring_status = "score_failed"
+
+
 def compute_weighted_score(
     sub: SubScoresSchema,
     weights: WeightsConfig,
@@ -151,9 +161,6 @@ def get_or_create_usage(db: Session, provider_name: str) -> LlmUsage:
     return usage
 
 
-_get_or_create_usage = get_or_create_usage
-
-
 def score_pending_jobs(
     db: Session,
     provider: LLMProvider,
@@ -175,6 +182,7 @@ def score_pending_jobs(
         shash = compute_score_hash(job, summary)
         if job.score_hash == shash and job.score_total is not None:
             job.scoring_status = "scored"
+            job.score_attempts = 0
             continue
         to_score.append(job)
 
@@ -182,7 +190,7 @@ def score_pending_jobs(
         db.commit()
         return 0
 
-    usage = _get_or_create_usage(db, provider.name)
+    usage = get_or_create_usage(db, provider.name)
     scored_count = 0
     if max_batches is None:
         effective_max_batches = 1 if provider.name == "agy" else max(1, get_settings().max_score_batches)
@@ -213,6 +221,8 @@ def score_pending_jobs(
             break
         except ProviderError as exc:
             usage.last_error = str(exc)
+            for job in batch:
+                _register_failed_attempt(job)
             db.commit()
             break
 
@@ -221,6 +231,7 @@ def score_pending_jobs(
         for job in batch:
             out = by_id.get(job.id)
             if out is None:
+                _register_failed_attempt(job)
                 continue
             job.score_total = compute_weighted_score(
                 out.subpuntuaciones,
@@ -247,6 +258,7 @@ def score_pending_jobs(
 
             job.score_hash = compute_score_hash(job, summary)
             job.scoring_status = "scored"
+            job.score_attempts = 0
 
             scored_count += 1
             usage.jobs_scored_count += 1
