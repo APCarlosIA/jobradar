@@ -468,6 +468,44 @@ def generate_job_doc(
         )
 
 
+@router.post("/jobs/{job_id}/quick-pack")
+def generate_quick_apply_pack(
+    job_id: int,
+    provider_name: str = Form("gemini"),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """Modo 'Aplica en 5 min': genera carta + CV adaptado en 1 clic sin duplicar los ya existentes."""
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+
+    existing_types = {
+        d.doc_type
+        for d in db.scalars(select(GeneratedDoc).where(GeneratedDoc.job_id == job_id)).all()
+    }
+    missing = [dt for dt in ("cover_letter", "adapted_cv") if dt not in existing_types]
+    if not missing:
+        return RedirectResponse(
+            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&msg={quote_plus('El pack rápido (carta y CV adaptado) ya estaba generado.')}",
+            status_code=303,
+        )
+
+    try:
+        provider = get_provider(provider_name)
+        summary = build_profile_summary()
+        for dt in missing:
+            generate_document(db, job=job, doc_type=dt, provider=provider, summary=summary)
+        return RedirectResponse(
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus(f'Pack rápido generado ({len(missing)} documento(s) listo(s)).')}",
+            status_code=303,
+        )
+    except ProviderError as exc:
+        return RedirectResponse(
+            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&err={quote_plus(str(exc))}",
+            status_code=303,
+        )
+
+
 @router.get("/jobs/{job_id}/docs/{doc_id}/download")
 def download_job_doc(
     job_id: int,

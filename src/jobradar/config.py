@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     auto_refresh_enabled: bool = False
     auto_refresh_hours: int = 6
 
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    desktop_notifications_enabled: bool = False
+    alert_min_score: float = 75.0
+    alert_max_items: int = 3
+
     adzuna_app_id: str = ""
     adzuna_app_key: str = ""
 

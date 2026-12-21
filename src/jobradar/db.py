@@ -15,6 +15,7 @@ _JOBS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("posted_at", "DATETIME"),
     ("prefilter_reason", "VARCHAR(250)"),
     ("score_hash", "VARCHAR(64)"),
+    ("notified_at", "DATETIME"),
 )
 _LLM_USAGE_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("input_tokens", "INTEGER DEFAULT 0"),

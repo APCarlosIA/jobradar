@@ -9,6 +9,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from jobradar.config import get_settings
 from jobradar.db import get_session_factory
 from jobradar.ingestion.pipeline import run_ingestion
+from jobradar.notifications import has_alert_channel_configured, send_daily_digest
 from jobradar.profile.builder import build_profile_summary
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prefilter import run_prefilter
@@ -38,6 +39,9 @@ def run_scheduled_refresh() -> None:
             summary = build_profile_summary()
             scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
             logger.info("Scoring programado completado: %s ofertas evaluadas", scored)
+            if has_alert_channel_configured():
+                digest = send_daily_digest(db)
+                logger.info("Digest programado: %s ofertas notificadas", digest["count"])
 
 
 def create_scheduler_if_enabled() -> BackgroundScheduler | None:
