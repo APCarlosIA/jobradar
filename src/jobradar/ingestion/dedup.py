@@ -88,21 +88,54 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+_IN_CHUNK_SIZE = 500
+
+
+def _chunked(values: list[str], size: int = _IN_CHUNK_SIZE):
+    for i in range(0, len(values), size):
+        yield values[i : i + size]
+
+
 def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
-    """Inserta ofertas evitando duplicados por URL canónica o `dedup_key`.
+    """Inserta ofertas evitando duplicados por URL canónica o `dedup_key` (precarga por lotes sin N+1).
 
     Devuelve `(insertadas, duplicadas)`.
     """
+    if not raw_jobs:
+        return 0, 0
+
+    prepared: list[tuple[RawJob, str | None, str]] = [
+        (item, canonicalize_url(item.url), build_dedup_key(item.company, item.title, item.location))
+        for item in raw_jobs
+    ]
+
+    all_dedup_keys = list(dict.fromkeys(dk for _, _, dk in prepared))
+    all_canon_urls = list(dict.fromkeys(cu for _, cu, _ in prepared if cu))
+
+    by_dedup_key: dict[str, Job] = {}
+    by_canon_url: dict[str, Job] = {}
+
+    for chunk in _chunked(all_dedup_keys):
+        for job in db.scalars(select(Job).where(Job.dedup_key.in_(chunk))).all():
+            by_dedup_key[job.dedup_key] = job
+            if job.canonical_url:
+                by_canon_url[job.canonical_url] = job
+
+    missing_urls = [u for u in all_canon_urls if u not in by_canon_url]
+    for chunk in _chunked(missing_urls):
+        for job in db.scalars(select(Job).where(Job.canonical_url.in_(chunk))).all():
+            by_dedup_key[job.dedup_key] = job
+            if job.canonical_url:
+                by_canon_url[job.canonical_url] = job
+
     inserted = 0
     duplicates = 0
+    new_jobs: list[Job] = []
 
-    for item in raw_jobs:
-        canon_url = canonicalize_url(item.url)
-        dedup_key = build_dedup_key(item.company, item.title, item.location)
-
-        existing = db.scalar(select(Job).where(Job.dedup_key == dedup_key).limit(1))
+    for item, canon_url, dedup_key in prepared:
+        existing = by_dedup_key.get(dedup_key)
         if existing is None and canon_url:
-            existing = db.scalar(select(Job).where(Job.canonical_url == canon_url).limit(1))
+            existing = by_canon_url.get(canon_url)
 
         if existing is not None:
             if item.posted_at is not None:
@@ -128,9 +161,13 @@ def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
             salary_currency=item.salary_currency,
             posted_at=_as_utc(item.posted_at) if item.posted_at is not None else None,
         )
-        db.add(job)
-        db.flush()
+        new_jobs.append(job)
+        by_dedup_key[dedup_key] = job
+        if canon_url:
+            by_canon_url[canon_url] = job
         inserted += 1
 
+    if new_jobs:
+        db.add_all(new_jobs)
     db.commit()
     return inserted, duplicates

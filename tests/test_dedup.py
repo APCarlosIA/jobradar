@@ -283,3 +283,70 @@ def test_run_ingestion_isolates_failing_source_and_records_partial_errors(tmp_pa
         assert partial.on_ingested_called is True
 
     get_engine(db_url).dispose()
+
+
+def test_ingest_jobs_avoids_n_plus_1_queries_on_large_batch(tmp_path) -> None:
+    from sqlalchemy import event
+
+    db_url = f"sqlite:///{tmp_path / 'batch_dedup.db'}"
+    init_db(db_url)
+    engine = get_engine(db_url)
+    factory = get_session_factory(db_url)
+
+    # Semilla previa de 20 ofertas
+    seed = [
+        RawJob(
+            source="remotive",
+            title=f"AI Engineer {i}",
+            company=f"SeedCo {i}",
+            location="Remote",
+            url=f"https://example.com/job/{i}",
+            description="Python LLM",
+        )
+        for i in range(20)
+    ]
+    with factory() as db:
+        ingest_jobs(db, seed)
+
+    # Lote de 200 ofertas: 20 duplicadas en DB + 10 duplicadas intra-lote + 170 nuevas
+    batch = [
+        RawJob(
+            source="remotive",
+            title=f"AI Engineer {i}",
+            company=f"SeedCo {i}" if i < 20 else f"NewCo {i}",
+            location="Remote",
+            url=f"https://example.com/job/{i}",
+            description="Python LLM",
+        )
+        for i in range(190)
+    ] + [
+        RawJob(
+            source="remotive",
+            title=f"AI Engineer {i}",
+            company=f"NewCo {i}",
+            location="Remote",
+            url=f"https://example.com/job/{i}",
+            description="Python LLM",
+        )
+        for i in range(20, 30)
+    ]
+
+    select_count = 0
+
+    def _count_selects(_conn, _cursor, statement, _params, _ctx, _execmany) -> None:
+        nonlocal select_count
+        if statement.lstrip().upper().startswith("SELECT"):
+            select_count += 1
+
+    event.listen(engine, "before_cursor_execute", _count_selects)
+    try:
+        with factory() as db:
+            inserted, duplicates = ingest_jobs(db, batch)
+    finally:
+        event.remove(engine, "before_cursor_execute", _count_selects)
+
+    assert inserted == 170
+    assert duplicates == 30
+    # Con precarga por lotes debe hacer <= 5 SELECTs (antes hacía ~400)
+    assert select_count <= 5
+    engine.dispose()

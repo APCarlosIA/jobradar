@@ -644,3 +644,110 @@ def test_prune_filtered_descriptions_only_clears_old_unprotected_filtered_jobs(t
         assert j4.description == "KEEP_SCORED"
 
     get_engine(db_url).dispose()
+
+
+def test_sqlite_fts5_index_is_created_and_synced_by_triggers(tmp_path) -> None:
+    from sqlalchemy import text
+    from jobradar.web.routes import _query_filtered_jobs
+
+    db_url = f"sqlite:///{tmp_path / 'fts5.db'}"
+    init_db(db_url)
+    engine = get_engine(db_url)
+    factory = get_session_factory(db_url)
+
+    with engine.connect() as c:
+        fts_table = c.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table' AND name='jobs_fts'")
+        ).scalar()
+    assert fts_table == "jobs_fts"
+
+    with factory() as db:
+        j = Job(
+            source="remotive",
+            dedup_key="fts|co|remote",
+            title="Applied AI Engineer",
+            company="QuantumLabs",
+            location="Remote EU",
+            description="Construimos agentes MCP con FastAPI y vLLM.",
+            scoring_status="scored",
+            score_total=85.0,
+        )
+        db.add(j)
+        db.commit()
+
+        found, total = _query_filtered_jobs(db, q="QuantumLabs vLLM")
+        assert total == 1
+        assert found[0].company == "QuantumLabs"
+
+        # Actualizar descripción -> trigger AU mantiene FTS5 sincronizado
+        j.description = "Ahora trabajamos con Rust y Kubernetes."
+        db.commit()
+        _, total_old = _query_filtered_jobs(db, q="vLLM")
+        _, total_new = _query_filtered_jobs(db, q="Kubernetes")
+        assert total_old == 0
+        assert total_new == 1
+
+    engine.dispose()
+
+
+def test_recalculate_stored_scores_if_needed_skips_when_weights_unchanged(tmp_path, monkeypatch) -> None:
+    import json
+    from jobradar.profile.preferences import WeightsConfig
+    from jobradar.scoring import scorer as scorer_mod
+
+    db_url = f"sqlite:///{tmp_path / 'recalc_cache.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    with factory() as db:
+        db.add(
+            Job(
+                source="remotive",
+                dedup_key="rc|ai|remote",
+                title="AI Eng",
+                company="FavCo",
+                description="Python",
+                scoring_status="scored",
+                score_total=50.0,
+                verdict="aplicar",
+                subscores_json=json.dumps(
+                    {
+                        "encaje_tecnico": 80,
+                        "codigo_agentes": 80,
+                        "salario_vs_actual": 80,
+                        "remoto_flexibilidad": 80,
+                        "crecimiento_producto": 80,
+                    }
+                ),
+            )
+        )
+        db.commit()
+
+        prefs1 = Preferences()
+        calls = 0
+        orig = scorer_mod.recalculate_stored_scores
+
+        def _spy(session, p):
+            nonlocal calls
+            calls += 1
+            return orig(session, p)
+
+        monkeypatch.setattr(scorer_mod, "recalculate_stored_scores", _spy)
+
+        scorer_mod.recalculate_stored_scores_if_needed(db, prefs1)
+        scorer_mod.recalculate_stored_scores_if_needed(db, prefs1)
+        assert calls == 1  # Segunda llamada con mismos pesos se omite
+
+        prefs2 = Preferences(
+            weights=WeightsConfig(
+                encaje_tecnico=30,
+                codigo_agentes=20,
+                salario_vs_actual=20,
+                remoto_flexibilidad=15,
+                crecimiento_producto=15,
+            )
+        )
+        scorer_mod.recalculate_stored_scores_if_needed(db, prefs2)
+        assert calls == 2  # Al cambiar pesos sí recalcula
+
+    get_engine(db_url).dispose()

@@ -96,6 +96,30 @@ def recalculate_stored_scores(db: Session, prefs: Preferences) -> int:
     return updated
 
 
+_LAST_WEIGHTS_HASH: dict[str, str] = {}
+
+
+def compute_weights_hash(prefs: Preferences) -> str:
+    """Hash determinista de los parámetros que afectan a `compute_weighted_score`."""
+    payload = {
+        "weights": prefs.weights.model_dump(),
+        "favorite_companies": sorted(c.strip().lower() for c in prefs.favorite_companies if c.strip()),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def recalculate_stored_scores_if_needed(db: Session, prefs: Preferences) -> int:
+    """Recalcula `score_total` solo si cambiaron pesos o empresas favoritas desde la última vez."""
+    bind = db.get_bind()
+    db_key = str(getattr(bind, "url", "default"))
+    whash = compute_weights_hash(prefs)
+    if _LAST_WEIGHTS_HASH.get(db_key) == whash:
+        return 0
+    updated = recalculate_stored_scores(db, prefs)
+    _LAST_WEIGHTS_HASH[db_key] = whash
+    return updated
+
+
 def compute_score_hash(job: Job, summary: ProfileSummary) -> str:
     """Hash determinista oferta+perfil+versión de prompt (excluye salarios estimados por LLM)."""
     sal_min = None if job.salary_is_estimated else job.salary_min

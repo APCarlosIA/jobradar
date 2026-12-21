@@ -84,13 +84,58 @@ def ensure_schema_migrations(engine) -> None:
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
 
 
+def ensure_fts5_index(engine) -> None:
+    """Crea el índice SQLite FTS5 (`jobs_fts`) y sus triggers de sincronización si no existen."""
+    if not str(engine.url).startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        existed = (
+            conn.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs_fts'")
+            ).scalar()
+            is not None
+        )
+        conn.execute(
+            text(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS jobs_fts USING fts5("
+                "title, company, description, content='jobs', content_rowid='id')"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TRIGGER IF NOT EXISTS jobs_ai AFTER INSERT ON jobs BEGIN "
+                "INSERT INTO jobs_fts(rowid, title, company, description) "
+                "VALUES (new.id, new.title, new.company, new.description); END"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TRIGGER IF NOT EXISTS jobs_ad AFTER DELETE ON jobs BEGIN "
+                "INSERT INTO jobs_fts(jobs_fts, rowid, title, company, description) "
+                "VALUES ('delete', old.id, old.title, old.company, old.description); END"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TRIGGER IF NOT EXISTS jobs_au AFTER UPDATE ON jobs BEGIN "
+                "INSERT INTO jobs_fts(jobs_fts, rowid, title, company, description) "
+                "VALUES ('delete', old.id, old.title, old.company, old.description); "
+                "INSERT INTO jobs_fts(rowid, title, company, description) "
+                "VALUES (new.id, new.title, new.company, new.description); END"
+            )
+        )
+        if not existed:
+            conn.execute(text("INSERT INTO jobs_fts(jobs_fts) VALUES('rebuild')"))
+
+
 def init_db(database_url: str | None = None) -> None:
-    """Crea todas las tablas definidas en Base.metadata y aplica migraciones aditivas."""
+    """Crea todas las tablas definidas en Base.metadata, aplica migraciones y asegura FTS5."""
     from jobradar import models  # noqa: F401
 
     engine = get_engine(database_url)
     Base.metadata.create_all(bind=engine)
     ensure_schema_migrations(engine)
+    ensure_fts5_index(engine)
 
 
 def get_db() -> Generator[Session, None, None]:
