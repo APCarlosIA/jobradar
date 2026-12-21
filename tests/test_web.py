@@ -353,3 +353,64 @@ def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeyp
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_csp_headers_and_offline_local_assets(tmp_path, monkeypatch) -> None:
+    """B1: CSP estricta, Permissions-Policy, assets locales offline y cero scripts/handlers inline."""
+    import re
+
+    db_url = f"sqlite:///{tmp_path / 'csp.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        for path in ("/", "/jobs/1", "/gaps", "/manual"):
+            resp = client.get(path)
+            assert resp.status_code == 200, f"Fallo en {path}"
+
+            csp = resp.headers.get("content-security-policy", "")
+            assert "default-src 'none'" in csp
+            assert "script-src 'self'" in csp
+            assert "style-src 'self'" in csp
+            assert "img-src 'self' data:" in csp
+            assert "connect-src 'self'" in csp
+            assert "form-action 'self'" in csp
+            assert "base-uri 'self'" in csp
+            assert "object-src 'none'" in csp
+            assert "frame-ancestors 'none'" in csp
+            assert "unsafe-inline" not in csp
+            assert "unsafe-eval" not in csp
+
+            assert resp.headers.get("permissions-policy")
+            assert resp.headers.get("x-content-type-options") == "nosniff"
+            assert resp.headers.get("x-frame-options") == "DENY"
+            assert resp.headers.get("referrer-policy") == "same-origin"
+
+            html = resp.text
+            assert "cdn.tailwindcss.com" not in html
+            assert "unpkg.com" not in html
+            # Ningún bloque <script> sin atributo src=
+            assert re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, re.IGNORECASE) is None
+            # Ningún manejador inline onsubmit=
+            assert "onsubmit=" not in html.lower()
+
+        # Configuración segura de HTMX presente en base.html
+        dash_html = client.get("/").text
+        assert 'name="htmx-config"' in dash_html
+        assert '"includeIndicatorStyles": false' in dash_html or '"includeIndicatorStyles":false' in dash_html
+        assert '"allowEval": false' in dash_html or '"allowEval":false' in dash_html
+        assert '"selfRequestsOnly": true' in dash_html or '"selfRequestsOnly":true' in dash_html
+
+        # Assets estáticos locales servidos correctamente
+        for asset in ("/static/tailwind.css", "/static/htmx.min.js", "/static/app.js"):
+            r_asset = client.get(asset)
+            assert r_asset.status_code == 200, f"Asset no disponible: {asset}"
+            assert len(r_asset.content) > 100
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None

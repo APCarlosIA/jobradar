@@ -154,29 +154,4 @@
     <p class="text-sm text-slate-300 whitespace-pre-line leading-relaxed">{{ job.description }}</p>
   </div>
 </div>
-
-<script>
-  document.querySelectorAll('button[data-copy-target]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const el = document.getElementById(btn.dataset.copyTarget);
-      if (!el) return;
-      try {
-        await navigator.clipboard.writeText(el.textContent || '');
-        const prev = btn.textContent;
-        btn.textContent = 'Copiado';
-        setTimeout(() => { btn.textContent = prev; }, 1500);
-      } catch (_err) {}
-    });
-  });
-  const docForm = document.getElementById('doc-gen-form');
-  if (docForm) {
-    docForm.addEventListener('submit', (ev) => {
-      const submitter = ev.submitter;
-      if (submitter) {
-        submitter.textContent = 'Generando...';
-        submitter.classList.add('opacity-70', 'cursor-wait');
-      }
-    });
-  }
-</script>
 {% endblock %}

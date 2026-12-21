@@ -211,7 +211,7 @@
               </button>
             </form>
 
-            <form method="post" action="/gaps/projects/{{ p.id }}/delete" onsubmit="return confirm('¿Eliminar esta propuesta de proyecto?');">
+            <form method="post" action="/gaps/projects/{{ p.id }}/delete" data-confirm="¿Eliminar esta propuesta de proyecto?">
               <button type="submit" class="px-2.5 py-1.5 rounded text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition">
                 Eliminar
               </button>
@@ -229,16 +229,4 @@
       </section>
     </div>
 </div>
-
-<script>
-  const genForm = document.getElementById('project-gen-form');
-  const genBtn = document.getElementById('project-gen-btn');
-  if (genForm && genBtn) {
-    genForm.addEventListener('submit', () => {
-      genBtn.disabled = true;
-      genBtn.textContent = 'Generando con IA...';
-      genBtn.classList.add('opacity-70', 'cursor-wait');
-    });
-  }
-</script>
 {% endblock %}
