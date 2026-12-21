@@ -74,6 +74,12 @@ def main(argv: list[str] | None = None) -> int:
     prune_parser.add_argument("--days", type=int, default=14, help="Antigüedad mínima en días (por defecto 14)")
     prune_parser.add_argument("--no-vacuum", action="store_true", help="Omitir VACUUM tras limpiar")
 
+    digest_parser = sub.add_parser(
+        "digest",
+        help="Envía (o previsualiza con --dry-run) el resumen diario de ofertas Top aplicables",
+    )
+    digest_parser.add_argument("--dry-run", action="store_true", help="Mostrar resumen sin enviar ni marcar notified_at")
+
     profile_parser = sub.add_parser("profile", help="Gestión del perfil del candidato")
     profile_sub = profile_parser.add_subparsers(dest="profile_action", required=True)
     profile_sub.add_parser("build", help="Genera profile/profile_summary.json")
@@ -91,6 +97,22 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_vacuum:
             vacuum_sqlite(get_engine())
         print(f"Descripciones purgadas: {pruned} (VACUUM={'no' if args.no_vacuum else 'ok'})")
+        return 0
+    if args.command == "digest":
+        from jobradar.notifications import send_daily_digest
+
+        init_db()
+        factory = get_session_factory()
+        with factory() as db:
+            res = send_daily_digest(db, dry_run=args.dry_run)
+        if res["count"] == 0:
+            print("Sin ofertas nuevas aplicables por encima del umbral.")
+        else:
+            print(res["message"])
+            if not args.dry_run:
+                print(
+                    f"\nEnviado -> telegram={res['telegram_sent']}, desktop={res['desktop_sent']}"
+                )
         return 0
     if args.command == "profile" and args.profile_action == "build":
         from jobradar.profile.builder import build_profile_summary

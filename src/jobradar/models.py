@@ -66,6 +66,7 @@ class Job(Base):
     scored_by_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     generated_docs: Mapped[list[GeneratedDoc]] = relationship(
         back_populates="job", cascade="all, delete-orphan"

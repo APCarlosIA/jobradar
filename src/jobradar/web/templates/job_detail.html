@@ -114,8 +114,12 @@
           <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI</option>
           <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
         </select>
-        <button type="submit" name="doc_type" value="cover_letter"
+        <button type="submit" formaction="/jobs/{{ job.id }}/quick-pack"
                 class="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-slate-950">
+          Pack rápido (Carta + CV)
+        </button>
+        <button type="submit" name="doc_type" value="cover_letter"
+                class="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-emerald-300 border border-slate-700">
           Generar carta
         </button>
         <button type="submit" name="doc_type" value="adapted_cv"

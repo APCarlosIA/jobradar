@@ -643,3 +643,59 @@ def test_profile_onboarding_view_save_cv_upload_and_dashboard_banner(tmp_path, m
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_quick_apply_pack_generates_missing_cover_letter_and_adapted_cv_only(tmp_path, monkeypatch) -> None:
+    from jobradar.models import GeneratedDoc
+    from jobradar.scoring.providers.base import LLMProvider
+
+    db_url = f"sqlite:///{tmp_path / 'quick_pack.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    calls: list[str] = []
+
+    class _FakePackProvider(LLMProvider):
+        name = "gemini"
+
+        def score_batch(self, prompt: str):
+            return []
+
+        def generate_text(self, prompt: str, *, system_instruction=None, max_output_tokens=None) -> str:
+            label = "cover_letter" if "carta de presentación" in (system_instruction or prompt).lower() else "adapted_cv"
+            calls.append(label)
+            return f"# Generado {label}"
+
+    monkeypatch.setattr("jobradar.web.routes.get_provider", lambda _name: _FakePackProvider())
+
+    app = create_app()
+    with TestClient(app) as client:
+        # 1ª vez: genera cover_letter + adapted_cv (2 llamadas)
+        r1 = client.post(
+            "/jobs/1/quick-pack",
+            data={"provider_name": "gemini"},
+            follow_redirects=False,
+        )
+        assert r1.status_code == 303
+        assert len(calls) == 2
+
+        # 2ª vez: ya existen ambos -> 0 llamadas LLM adicionales
+        r2 = client.post(
+            "/jobs/1/quick-pack",
+            data={"provider_name": "gemini"},
+            follow_redirects=False,
+        )
+        assert r2.status_code == 303
+        assert len(calls) == 2
+
+        factory = get_session_factory(db_url)
+        with factory() as db:
+            doc_types = {d.doc_type for d in db.scalars(select(GeneratedDoc).where(GeneratedDoc.job_id == 1)).all()}
+        assert doc_types == {"cover_letter", "adapted_cv"}
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
