@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, UTC
 import math
+import re
 from urllib.parse import quote_plus, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import desc, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
 
 from jobradar.config import get_settings
@@ -22,11 +23,28 @@ from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prefilter import run_prefilter
 from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
-from jobradar.scoring.scorer import recalculate_stored_scores, score_pending_jobs
+from jobradar.scoring.scorer import recalculate_stored_scores_if_needed, score_pending_jobs
 from jobradar.sources.manual import build_manual_job
 from jobradar.web.refresh_manager import refresh_manager
 
 router = APIRouter()
+
+
+_FTS_TOKEN_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
+
+
+def _build_fts5_query(raw_query: str) -> str | None:
+    """Convierte una búsqueda alfanumérica en consulta FTS5 por prefijo segura; devuelve None si requiere ILIKE."""
+    cleaned = raw_query.strip()
+    if not cleaned:
+        return None
+    # Si contiene símbolos especiales (ej. C++, C#, .NET) usar ILIKE para no perder coincidencias
+    if re.search(r"[^\w\s]", cleaned, flags=re.UNICODE):
+        return None
+    tokens = _FTS_TOKEN_RE.findall(cleaned)
+    if not tokens:
+        return None
+    return " ".join(f'"{tok}"*' for tok in tokens)
 
 
 def _query_filtered_jobs(
@@ -53,10 +71,22 @@ def _query_filtered_jobs(
             )
         )
     if q.strip():
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(
-            or_(Job.title.ilike(like), Job.company.ilike(like), Job.description.ilike(like))
-        )
+        fts_query = _build_fts5_query(q)
+        bind = db.get_bind()
+        is_sqlite = str(getattr(bind, "url", "")).startswith("sqlite")
+        if is_sqlite and fts_query is not None:
+            fts_subq = (
+                select(literal_column("rowid"))
+                .select_from(text("jobs_fts"))
+                .where(text("jobs_fts MATCH :fts_q"))
+                .params(fts_q=fts_query)
+            )
+            stmt = stmt.where(Job.id.in_(fts_subq))
+        else:
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(Job.title.ilike(like), Job.company.ilike(like), Job.description.ilike(like))
+            )
     if source.strip():
         stmt = stmt.where(Job.source.ilike(f"%{source.strip()}%"))
     if location.strip():
@@ -307,7 +337,7 @@ def action_score(
 ) -> RedirectResponse:
     prefs = load_preferences()
     run_prefilter(db, prefs, recheck_existing=True)
-    recalculate_stored_scores(db, prefs)
+    recalculate_stored_scores_if_needed(db, prefs)
     summary = build_profile_summary()
     provider = get_provider(provider_name)
     scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
