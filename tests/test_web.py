@@ -527,3 +527,119 @@ def test_optional_app_auth_token_protects_routes_except_health(tmp_path, monkeyp
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_profile_onboarding_view_save_cv_upload_and_dashboard_banner(tmp_path, monkeypatch) -> None:
+    import re
+
+    db_url = f"sqlite:///{tmp_path / 'profile_ui.db'}"
+    profile_dir = tmp_path / "profile_empty"
+    profile_dir.mkdir()
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("PROFILE_DIR", str(profile_dir))
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        # Dashboard muestra aviso de onboarding cuando profile/ está vacío
+        r_dash_empty = client.get("/")
+        assert r_dash_empty.status_code == 200
+        assert "/profile" in r_dash_empty.text
+        assert "Configura tu perfil" in r_dash_empty.text
+
+        # GET /profile cumple CSP estricta y sin scripts inline
+        r_prof = client.get("/profile")
+        assert r_prof.status_code == 200
+        assert "default-src 'none'" in r_prof.headers.get("content-security-policy", "")
+        assert re.search(r"<script(?![^>]*\bsrc=)[^>]*>", r_prof.text, re.IGNORECASE) is None
+
+        # Pesos que no suman 100 -> 400 y no sobrescribe
+        r_bad_weights = client.post(
+            "/profile",
+            data={
+                "seniority": "Mid Python",
+                "country": "España",
+                "allowed_cities": "Madrid, Valencia",
+                "remote_min_preference": "remote",
+                "current_gross_eur": "30000",
+                "min_target_gross_eur": "42000",
+                "three_year_goal_eur": "65000",
+                "w_encaje_tecnico": "50",
+                "w_codigo_agentes": "50",
+                "w_salario_vs_actual": "50",
+                "w_remoto_flexibilidad": "10",
+                "w_crecimiento_producto": "10",
+            },
+        )
+        assert r_bad_weights.status_code == 400
+        assert not (profile_dir / "preferences.yaml").exists()
+
+        # Upload de PDF falso (sin firma %PDF-) -> 400
+        r_bad_pdf = client.post(
+            "/profile",
+            data={
+                "seniority": "Mid Python",
+                "country": "España",
+                "allowed_cities": "Madrid",
+                "remote_min_preference": "remote",
+                "current_gross_eur": "30000",
+                "min_target_gross_eur": "42000",
+                "three_year_goal_eur": "65000",
+                "w_encaje_tecnico": "20",
+                "w_codigo_agentes": "25",
+                "w_salario_vs_actual": "25",
+                "w_remoto_flexibilidad": "15",
+                "w_crecimiento_producto": "15",
+            },
+            files={"cv_file": ("fake.pdf", b"NOT_A_REAL_PDF", "application/pdf")},
+        )
+        assert r_bad_pdf.status_code == 400
+
+        # Guardado válido con CV .md + LinkedIn + Proyectos -> 303 y genera profile_summary.json
+        r_ok = client.post(
+            "/profile",
+            data={
+                "seniority": "Mid AI Engineer",
+                "target_roles": "AI Engineer, Backend Engineer",
+                "country": "España",
+                "allowed_cities": "Valencia, Madrid",
+                "allow_remote_spain": "on",
+                "allow_remote_eu": "on",
+                "remote_min_preference": "hybrid",
+                "current_gross_eur": "28000",
+                "min_target_gross_eur": "40000",
+                "three_year_goal_eur": "65000",
+                "w_encaje_tecnico": "20",
+                "w_codigo_agentes": "25",
+                "w_salario_vs_actual": "25",
+                "w_remoto_flexibilidad": "15",
+                "w_crecimiento_producto": "15",
+                "want_more": "Python, FastAPI, RAG",
+                "want_less": "Legacy PHP",
+                "dealbreakers": "body-shop",
+                "candidate_name": "Carlos Prueba",
+                "keep_city": "Valencia, España",
+                "keep_current_role": "AI Engineer",
+                "linkedin_text": "Experiencia en Python y FastAPI.",
+                "projects_text": "Job Radar: radar local con FastAPI y LLM.",
+            },
+            files={"cv_file": ("cv.md", b"# CV\nPython, FastAPI, Docker, RAG\n", "text/markdown")},
+            follow_redirects=False,
+        )
+        assert r_ok.status_code == 303
+        assert (profile_dir / "preferences.yaml").exists()
+        assert (profile_dir / "cv.md").exists()
+        assert (profile_dir / "linkedin.md").exists()
+        assert (profile_dir / "projects.md").exists()
+        assert (profile_dir / "profile_summary.json").exists()
+
+        # Dashboard ya NO muestra aviso de onboarding
+        r_dash_configured = client.get("/")
+        assert "Configura tu perfil" not in r_dash_configured.text
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None

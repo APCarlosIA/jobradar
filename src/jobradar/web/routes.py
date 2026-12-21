@@ -7,7 +7,7 @@ import math
 import re
 from urllib.parse import quote_plus, urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import desc, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
@@ -19,7 +19,17 @@ from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
 from jobradar.profile.builder import build_profile_summary
-from jobradar.profile.preferences import load_preferences
+from jobradar.profile.preferences import (
+    AnonymizeConfig,
+    LocationsConfig,
+    Preferences,
+    SalaryConfig,
+    TechnologiesConfig,
+    WeightsConfig,
+    has_configured_profile,
+    load_preferences,
+    save_preferences,
+)
 from jobradar.scoring.prefilter import run_prefilter
 from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
@@ -172,6 +182,7 @@ def _get_status_context(db: Session) -> dict:
         "kanban_states": KANBAN_STATES,
         "default_provider": settings.default_llm_provider,
         "refresh_state": refresh_manager.get_state(),
+        "needs_onboarding": not has_configured_profile(),
     }
 
 
@@ -610,3 +621,185 @@ def delete_project_proposal(
     db.delete(proposal)
     db.commit()
     return RedirectResponse(url="/gaps", status_code=303)
+
+
+_MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024
+_ALLOWED_CV_EXTS = {".pdf", ".md", ".txt"}
+
+
+def _split_csv_lines(raw: str) -> list[str]:
+    parts = re.split(r"[,;\n]+", raw or "")
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _build_profile_view_context(
+    *,
+    prefs: Preferences | None = None,
+    msg: str = "",
+    error: str | None = None,
+) -> dict:
+    pdir = get_settings().profile_dir
+    active_prefs = prefs or load_preferences(pdir)
+    cv_md_text = (pdir / "cv.md").read_text(encoding="utf-8", errors="replace") if (pdir / "cv.md").exists() else ""
+    linkedin_text = (pdir / "linkedin.md").read_text(encoding="utf-8", errors="replace") if (pdir / "linkedin.md").exists() else ""
+    projects_text = (pdir / "projects.md").read_text(encoding="utf-8", errors="replace") if (pdir / "projects.md").exists() else ""
+    has_cv_pdf = (pdir / "cv.pdf").exists()
+
+    summary_preview = None
+    summary_path = pdir / "profile_summary.json"
+    if summary_path.exists():
+        try:
+            from jobradar.profile.builder import ProfileSummary
+
+            summary_preview = ProfileSummary.model_validate_json(summary_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            summary_preview = None
+
+    return {
+        "prefs": active_prefs,
+        "cv_md_text": cv_md_text,
+        "linkedin_text": linkedin_text,
+        "projects_text": projects_text,
+        "has_cv_pdf": has_cv_pdf,
+        "summary_preview": summary_preview,
+        "banner_message": msg or None,
+        "error": error,
+    }
+
+
+@router.get("/profile", response_class=HTMLResponse)
+def profile_view(request: Request, msg: str = "") -> HTMLResponse:
+    ctx = _build_profile_view_context(msg=msg)
+    return request.app.state.templates.TemplateResponse(request, "profile.html", ctx)
+
+
+@router.post("/profile", response_model=None)
+async def profile_save(
+    request: Request,
+    seniority: str = Form(""),
+    target_roles: str = Form(""),
+    country: str = Form("España"),
+    allowed_cities: str = Form(""),
+    allow_remote_spain: str = Form(""),
+    allow_remote_eu: str = Form(""),
+    remote_min_preference: str = Form("hybrid"),
+    current_gross_eur: int = Form(20000),
+    min_target_gross_eur: int = Form(30000),
+    three_year_goal_eur: int = Form(55000),
+    w_encaje_tecnico: int = Form(20),
+    w_codigo_agentes: int = Form(25),
+    w_salario_vs_actual: int = Form(25),
+    w_remoto_flexibilidad: int = Form(15),
+    w_crecimiento_producto: int = Form(15),
+    want_more: str = Form(""),
+    want_less: str = Form(""),
+    favorite_companies: str = Form(""),
+    dealbreakers: str = Form(""),
+    candidate_name: str = Form(""),
+    keep_city: str = Form(""),
+    keep_current_role: str = Form(""),
+    cv_text: str = Form(""),
+    linkedin_text: str = Form(""),
+    projects_text: str = Form(""),
+    cv_file: UploadFile | None = File(default=None),
+) -> HTMLResponse | RedirectResponse:
+    pdir = get_settings().profile_dir
+    current_prefs = load_preferences(pdir)
+
+    try:
+        weights = WeightsConfig(
+            encaje_tecnico=w_encaje_tecnico,
+            codigo_agentes=w_codigo_agentes,
+            salario_vs_actual=w_salario_vs_actual,
+            remoto_flexibilidad=w_remoto_flexibilidad,
+            crecimiento_producto=w_crecimiento_producto,
+        )
+        updated_prefs = Preferences(
+            seniority=seniority.strip() or current_prefs.seniority,
+            target_roles=_split_csv_lines(target_roles) or current_prefs.target_roles,
+            locations=LocationsConfig(
+                country=country.strip() or current_prefs.locations.country,
+                allowed_cities=_split_csv_lines(allowed_cities) or current_prefs.locations.allowed_cities,
+                allow_remote_spain=bool(allow_remote_spain),
+                allow_remote_eu=bool(allow_remote_eu),
+                remote_min_preference=(
+                    remote_min_preference
+                    if remote_min_preference in {"remote", "hybrid", "onsite"}
+                    else "hybrid"
+                ),
+            ),
+            salary=SalaryConfig(
+                current_gross_eur=max(0, current_gross_eur),
+                min_target_gross_eur=max(0, min_target_gross_eur),
+                three_year_goal_eur=max(0, three_year_goal_eur),
+            ),
+            weights=weights,
+            technologies=TechnologiesConfig(
+                want_more=_split_csv_lines(want_more),
+                want_less=_split_csv_lines(want_less),
+            ),
+            favorite_companies=_split_csv_lines(favorite_companies),
+            blacklist_companies=current_prefs.blacklist_companies,
+            dealbreakers=_split_csv_lines(dealbreakers),
+            max_age_days=current_prefs.max_age_days,
+            ats_max_age_days=current_prefs.ats_max_age_days,
+            anonymize=AnonymizeConfig(
+                enabled=True,
+                candidate_name=candidate_name.strip(),
+                keep_city=keep_city.strip() or current_prefs.anonymize.keep_city,
+                keep_current_role=keep_current_role.strip() or current_prefs.anonymize.keep_current_role,
+            ),
+            rubric=current_prefs.rubric,
+        )
+    except ValueError as exc:
+        ctx = _build_profile_view_context(prefs=current_prefs, error=str(exc))
+        return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+
+    # Validar subida opcional de CV (.pdf / .md / .txt, <= 5 MB, firma %PDF- si es PDF)
+    cv_upload_bytes: bytes | None = None
+    cv_upload_ext: str = ""
+    if cv_file is not None and cv_file.filename:
+        fname = cv_file.filename.strip()
+        dot_idx = fname.rfind(".")
+        cv_upload_ext = fname[dot_idx:].lower() if dot_idx != -1 else ""
+        if cv_upload_ext not in _ALLOWED_CV_EXTS:
+            ctx = _build_profile_view_context(
+                prefs=updated_prefs,
+                error="Formato de CV no permitido. Usa .pdf, .md o .txt.",
+            )
+            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+        cv_upload_bytes = await cv_file.read(_MAX_CV_UPLOAD_BYTES + 1)
+        if len(cv_upload_bytes) > _MAX_CV_UPLOAD_BYTES:
+            ctx = _build_profile_view_context(
+                prefs=updated_prefs,
+                error="El archivo de CV supera el límite máximo de 5 MB.",
+            )
+            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+        if cv_upload_ext == ".pdf" and not cv_upload_bytes.startswith(b"%PDF-"):
+            ctx = _build_profile_view_context(
+                prefs=updated_prefs,
+                error="El archivo .pdf no tiene una cabecera PDF válida (%PDF-).",
+            )
+            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+
+    pdir.mkdir(parents=True, exist_ok=True)
+    save_preferences(updated_prefs, pdir)
+
+    if cv_upload_bytes is not None:
+        if cv_upload_ext == ".pdf":
+            (pdir / "cv.pdf").write_bytes(cv_upload_bytes)
+        else:
+            (pdir / "cv.md").write_text(cv_upload_bytes.decode("utf-8", errors="replace"), encoding="utf-8")
+    elif cv_text.strip():
+        (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
+
+    if linkedin_text.strip():
+        (pdir / "linkedin.md").write_text(linkedin_text.strip() + "\n", encoding="utf-8")
+    if projects_text.strip():
+        (pdir / "projects.md").write_text(projects_text.strip() + "\n", encoding="utf-8")
+
+    build_profile_summary(pdir)
+    return RedirectResponse(
+        url=f"/profile?msg={quote_plus('Perfil guardado y resumen anonimizado reconstruido.')}",
+        status_code=303,
+    )
