@@ -16,7 +16,6 @@ from jobradar.db import get_db
 from jobradar.generation.projects import generate_project_proposals, get_top_jobs_and_gaps
 from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
-from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
 from jobradar.profile.builder import build_profile_summary
 from jobradar.profile.preferences import load_preferences
@@ -25,6 +24,7 @@ from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import recalculate_stored_scores, score_pending_jobs
 from jobradar.sources.manual import build_manual_job
+from jobradar.web.refresh_manager import refresh_manager
 
 router = APIRouter()
 
@@ -141,6 +141,7 @@ def _get_status_context(db: Session) -> dict:
         "sources_list": sources_list,
         "kanban_states": KANBAN_STATES,
         "default_provider": settings.default_llm_provider,
+        "refresh_state": refresh_manager.get_state(),
     }
 
 
@@ -264,20 +265,39 @@ def jobs_partial(
     )
 
 
-@router.post("/actions/refresh")
-def action_refresh(db: Session = Depends(get_db)) -> RedirectResponse:
-    runs = run_ingestion(db)
-    prefs = load_preferences()
-    passed, filtered = run_prefilter(db, prefs)
-    inserted_total = sum(r.inserted_count for r in runs)
-    errors = [r for r in runs if r.status == "error"]
+@router.post("/actions/refresh", response_model=None)
+def action_refresh(request: Request) -> HTMLResponse | RedirectResponse:
+    started = refresh_manager.start()
+    state = refresh_manager.get_state()
+    if request.headers.get("HX-Request"):
+        if not started and state.running:
+            msg = f"Ya hay un refresco en curso ({state.completed}/{state.total})."
+            state = type(state)(
+                running=state.running,
+                completed=state.completed,
+                total=state.total,
+                current_source=state.current_source,
+                message=msg,
+                is_error=state.is_error,
+            )
+        return request.app.state.templates.TemplateResponse(
+            request, "partials/refresh_status.html", {"refresh_state": state}
+        )
     msg = (
-        f"Fuentes actualizadas: {inserted_total} ofertas nuevas "
-        f"({passed} listas para puntuar, {filtered} filtradas por reglas)."
+        "Refresco iniciado en segundo plano."
+        if started
+        else "Ya hay un refresco en curso."
     )
-    if errors:
-        msg += f" Errores en {len(errors)} fuente(s): " + ", ".join(r.source_name for r in errors)
     return RedirectResponse(url=f"/?msg={quote_plus(msg)}", status_code=303)
+
+
+@router.get("/actions/refresh/status", response_class=HTMLResponse)
+def action_refresh_status(request: Request) -> HTMLResponse:
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "partials/refresh_status.html",
+        {"refresh_state": refresh_manager.get_state()},
+    )
 
 
 @router.post("/actions/score")

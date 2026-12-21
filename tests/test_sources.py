@@ -465,3 +465,128 @@ def test_manual_fetch_blocks_redirect_to_loopback_or_linkedin(monkeypatch) -> No
     monkeypatch.setattr("jobradar.sources.manual.httpx.get", _redirect_to_local)
     job = build_manual_job(title="AI Eng", company="Corp", url="https://public.example.com/go")
     assert "no permitida" in job.description.lower() or "bloqueada" in job.description.lower()
+
+
+def test_rate_limiter_is_thread_safe() -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from jobradar.sources.base import RateLimiter
+
+    limiter = RateLimiter(0.05)
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda _: limiter.wait(), range(4)))
+    elapsed = time.monotonic() - t0
+    # 4 llamadas con intervalo mínimo de 0.05s requieren al menos 3 intervalos (~0.15s)
+    assert elapsed >= 0.13
+
+
+def test_ats_fetch_runs_in_parallel_and_isolates_errors(tmp_path, monkeypatch) -> None:
+    import time
+    import httpx
+    import yaml
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    (cfg_dir / "companies.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "companies": [
+                    {"provider": "greenhouse", "slug": "c1", "company": "C1"},
+                    {"provider": "lever", "slug": "c2", "company": "C2"},
+                    {"provider": "ashby", "slug": "c3", "company": "C3"},
+                    {"provider": "smartrecruiters", "slug": "c4", "company": "C4"},
+                    {"provider": "recruitee", "slug": "c5", "company": "C5"},
+                    {"provider": "workable", "slug": "boom", "company": "BoomCo"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    ats = ATSSource(config_dir=cfg_dir)
+
+    def _slow_job(provider_name: str):
+        def _inner(slug: str, company: str, client=None):
+            time.sleep(0.12)
+            if slug == "boom":
+                raise httpx.ConnectError("down")
+            return [
+                RawJob(
+                    source=f"{provider_name}:{slug}",
+                    title=f"AI Engineer {company}",
+                    company=company,
+                    location="Remote",
+                )
+            ]
+
+        return _inner
+
+    monkeypatch.setattr(ats, "_fetch_greenhouse", _slow_job("greenhouse"))
+    monkeypatch.setattr(ats, "_fetch_lever", _slow_job("lever"))
+    monkeypatch.setattr(ats, "_fetch_ashby", _slow_job("ashby"))
+    monkeypatch.setattr(ats, "_fetch_smartrecruiters", _slow_job("smartrecruiters"))
+    monkeypatch.setattr(ats, "_fetch_recruitee", _slow_job("recruitee"))
+    monkeypatch.setattr(ats, "_fetch_workable", _slow_job("workable"))
+
+    t0 = time.monotonic()
+    jobs = ats.fetch()
+    elapsed = time.monotonic() - t0
+
+    assert len(jobs) == 5
+    assert len(ats.last_errors) == 1
+    assert "workable:boom" in ats.last_errors[0]
+    # En paralelo (6 workers) ~0.12-0.25s; secuencial serían >= 0.72s
+    assert elapsed < 0.55
+
+
+def test_run_ingestion_fetches_sources_in_parallel_and_reports_progress(tmp_path) -> None:
+    import time
+    from jobradar.db import get_engine, get_session_factory, init_db
+    from jobradar.ingestion.pipeline import run_ingestion
+    from jobradar.sources.base import JobSource
+
+    class _SlowSource(JobSource):
+        def __init__(self, name: str, should_fail: bool = False) -> None:
+            self.name = name
+            self.should_fail = should_fail
+
+        def fetch(self) -> list[RawJob]:
+            time.sleep(0.12)
+            if self.should_fail:
+                raise RuntimeError("boom source")
+            return [
+                RawJob(
+                    source=self.name,
+                    title=f"AI Engineer {self.name}",
+                    company=f"Co-{self.name}",
+                    location="Remote EU",
+                    description="Python LLM",
+                )
+            ]
+
+    db_url = f"sqlite:///{tmp_path / 'parallel_ingest.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    sources = [_SlowSource(f"s{i}", should_fail=(i == 5)) for i in range(6)]
+    progress_events: list[tuple[int, int, str]] = []
+
+    t0 = time.monotonic()
+    with factory() as db:
+        runs = run_ingestion(
+            db,
+            sources=sources,
+            on_progress=lambda done, total, name: progress_events.append((done, total, name)),
+        )
+    elapsed = time.monotonic() - t0
+
+    assert len(runs) == 6
+    assert sum(1 for r in runs if r.status == "ok") == 5
+    assert sum(1 for r in runs if r.status == "error") == 1
+    assert sum(r.inserted_count for r in runs) == 5
+    assert len(progress_events) == 6
+    assert progress_events[-1][0] == 6
+    assert progress_events[-1][1] == 6
+    assert elapsed < 0.55
+    get_engine(db_url).dispose()

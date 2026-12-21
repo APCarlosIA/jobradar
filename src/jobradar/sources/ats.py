@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -38,47 +40,81 @@ class ATSSource(JobSource):
 
     name = "ats"
 
-    def __init__(self, config_dir: Path | None = None) -> None:
+    def __init__(self, config_dir: Path | None = None, max_workers: int = 6) -> None:
         self.config_dir = config_dir
+        self.max_workers = max(1, max_workers)
         self._limiter = RateLimiter(0.25)
+        self._provider_limiters: dict[str, RateLimiter] = {}
+        self._limiters_lock = threading.Lock()
         self.last_errors: list[str] = []
+
+    def _get_limiter(self, provider: str) -> RateLimiter:
+        with self._limiters_lock:
+            limiter = self._provider_limiters.get(provider)
+            if limiter is None:
+                limiter = RateLimiter(0.25)
+                self._provider_limiters[provider] = limiter
+            return limiter
+
+    def _http_get(self, url: str, client: httpx.Client | None = None) -> httpx.Response:
+        if client is not None:
+            return client.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        return httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+
+    def _fetch_entry(
+        self, entry: dict[str, str], client: httpx.Client
+    ) -> tuple[list[RawJob], str | None]:
+        provider = (entry.get("provider") or "").lower()
+        slug = (entry.get("slug") or "").strip()
+        company = (entry.get("company") or slug).strip()
+        if not slug:
+            return [], None
+        self._get_limiter(provider).wait()
+        fetchers = {
+            "greenhouse": self._fetch_greenhouse,
+            "lever": self._fetch_lever,
+            "ashby": self._fetch_ashby,
+            "smartrecruiters": self._fetch_smartrecruiters,
+            "recruitee": self._fetch_recruitee,
+            "workable": self._fetch_workable,
+            "personio": self._fetch_personio,
+        }
+        fetcher = fetchers.get(provider)
+        if fetcher is None:
+            return [], None
+        try:
+            return fetcher(slug, company, client=client), None
+        except (httpx.HTTPError, ET.ParseError, ValueError) as exc:
+            err_note = f"{provider}:{slug} ({type(exc).__name__})"
+            logger.warning("Error consultando ATS %s: %s", err_note, exc)
+            return [], err_note
 
     def fetch(self) -> list[RawJob]:
         companies = load_companies_config(self.config_dir)
         jobs: list[RawJob] = []
         self.last_errors = []
-        for entry in companies:
-            provider = (entry.get("provider") or "").lower()
-            slug = (entry.get("slug") or "").strip()
-            company = (entry.get("company") or slug).strip()
-            if not slug:
-                continue
-            self._limiter.wait()
-            try:
-                if provider == "greenhouse":
-                    jobs.extend(self._fetch_greenhouse(slug, company))
-                elif provider == "lever":
-                    jobs.extend(self._fetch_lever(slug, company))
-                elif provider == "ashby":
-                    jobs.extend(self._fetch_ashby(slug, company))
-                elif provider == "smartrecruiters":
-                    jobs.extend(self._fetch_smartrecruiters(slug, company))
-                elif provider == "recruitee":
-                    jobs.extend(self._fetch_recruitee(slug, company))
-                elif provider == "workable":
-                    jobs.extend(self._fetch_workable(slug, company))
-                elif provider == "personio":
-                    jobs.extend(self._fetch_personio(slug, company))
-            except (httpx.HTTPError, ET.ParseError, ValueError) as exc:
-                err_note = f"{provider}:{slug} ({type(exc).__name__})"
-                self.last_errors.append(err_note)
-                logger.warning("Error consultando ATS %s: %s", err_note, exc)
-                continue
+        if not companies:
+            return jobs
+
+        workers = min(self.max_workers, len(companies))
+        with (
+            httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=15.0) as client,
+            ThreadPoolExecutor(max_workers=workers) as pool,
+        ):
+                futures = [pool.submit(self._fetch_entry, entry, client) for entry in companies]
+                for fut in as_completed(futures):
+                    entry_jobs, err_note = fut.result()
+                    if entry_jobs:
+                        jobs.extend(entry_jobs)
+                    if err_note:
+                        self.last_errors.append(err_note)
         return jobs
 
-    def _fetch_greenhouse(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_greenhouse(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json().get("jobs", [])
         out: list[RawJob] = []
@@ -103,9 +139,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_lever(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_lever(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://api.lever.co/v0/postings/{slug}?mode=json"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json()
         if not isinstance(items, list):
@@ -133,9 +171,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_ashby(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_ashby(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json().get("jobs", [])
         out: list[RawJob] = []
@@ -170,9 +210,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_smartrecruiters(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_smartrecruiters(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json().get("content", [])
         out: list[RawJob] = []
@@ -211,9 +253,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_recruitee(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_recruitee(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://{slug}.recruitee.com/api/offers/"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json().get("offers", [])
         out: list[RawJob] = []
@@ -253,9 +297,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_workable(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_workable(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         items = resp.json().get("jobs", [])
         out: list[RawJob] = []
@@ -286,9 +332,11 @@ class ATSSource(JobSource):
             )
         return out
 
-    def _fetch_personio(self, slug: str, company: str) -> list[RawJob]:
+    def _fetch_personio(
+        self, slug: str, company: str, client: httpx.Client | None = None
+    ) -> list[RawJob]:
         url = f"https://{slug}.jobs.personio.de/xml"
-        resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+        resp = self._http_get(url, client)
         resp.raise_for_status()
         root = ET.fromstring(resp.text)
         out: list[RawJob] = []
