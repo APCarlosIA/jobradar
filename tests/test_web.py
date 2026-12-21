@@ -475,3 +475,55 @@ def test_refresh_runs_in_background_prevents_overlap_and_exposes_status(tmp_path
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_strict_csrf_blocks_missing_headers_on_real_host_and_allows_valid_origin(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'csrf_strict.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        # POST sin Origin, Referer ni Sec-Fetch-Site hacia host real -> 403
+        r_blocked = client.post(
+            "/jobs/1/kanban",
+            data={"kanban_status": "interesante"},
+        )
+        assert r_blocked.status_code == 403
+
+        # Con Sec-Fetch-Site: same-origin -> permitido
+        r_ok = client.post(
+            "/jobs/1/kanban",
+            data={"kanban_status": "interesante"},
+            headers={"Sec-Fetch-Site": "same-origin", "HX-Request": "true"},
+        )
+        assert r_ok.status_code == 200
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+
+def test_optional_app_auth_token_protects_routes_except_health(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'auth_token.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("APP_AUTH_TOKEN", "super-secret-token")
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/").status_code == 401
+        assert client.get("/", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert client.get("/", headers={"Authorization": "Bearer super-secret-token"}).status_code == 200
+        assert client.get("/", headers={"X-Auth-Token": "super-secret-token"}).status_code == 200
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None

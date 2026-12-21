@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hmac
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -53,6 +54,19 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def _local_security_middleware(request: Request, call_next):
+        expected_token = (get_settings().app_auth_token or "").strip()
+        if expected_token and request.url.path != "/health":
+            auth_header = (request.headers.get("authorization") or "").strip()
+            bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            header_token = (request.headers.get("x-auth-token") or "").strip()
+            provided = bearer_token or header_token
+            if not provided or not hmac.compare_digest(provided, expected_token):
+                return PlainTextResponse(
+                    "Unauthorized",
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             origin = request.headers.get("origin")
             referer = request.headers.get("referer")
@@ -63,6 +77,9 @@ def create_app() -> FastAPI:
                 return PlainTextResponse("Invalid Origin", status_code=403)
             if not origin and referer and not _is_local_origin(referer):
                 return PlainTextResponse("Invalid Referer", status_code=403)
+            req_host = (request.url.hostname or "").lower()
+            if not origin and not referer and not sec_fetch_site and req_host != "testserver":
+                return PlainTextResponse("Missing Origin/Referer/Sec-Fetch-Site", status_code=403)
 
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

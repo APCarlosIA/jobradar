@@ -1,8 +1,9 @@
 """Gestión de engine y sesiones SQLAlchemy para SQLite."""
 
 from collections.abc import Generator
+from datetime import datetime, timedelta, UTC
 import logging
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, text, update
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from jobradar.config import get_settings
@@ -100,3 +101,32 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def prune_filtered_descriptions(db: Session, older_than_days: int = 14) -> int:
+    """Vacía `description` en ofertas `filtered_out` antiguas conservando `dedup_key` y `canonical_url`."""
+    from jobradar.models import Job
+
+    cutoff = (datetime.now(UTC) - timedelta(days=max(0, older_than_days))).replace(tzinfo=None)
+    protected_kanban = ("interesante", "aplicada", "entrevista")
+    stmt = (
+        update(Job)
+        .where(
+            Job.scoring_status == "filtered_out",
+            Job.kanban_status.notin_(protected_kanban),
+            Job.description != "",
+            Job.fetched_at <= cutoff,
+        )
+        .values(description="")
+    )
+    result = db.execute(stmt)
+    db.commit()
+    return int(result.rowcount or 0)
+
+
+def vacuum_sqlite(engine) -> None:
+    """Ejecuta `VACUUM` en SQLite para recuperar espacio en disco tras purgar descripciones."""
+    if not str(engine.url).startswith("sqlite"):
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("VACUUM"))

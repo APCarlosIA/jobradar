@@ -590,3 +590,62 @@ def test_run_ingestion_fetches_sources_in_parallel_and_reports_progress(tmp_path
     assert progress_events[-1][1] == 6
     assert elapsed < 0.55
     get_engine(db_url).dispose()
+
+
+def test_manual_fetch_streams_and_stops_at_max_download_bytes(monkeypatch) -> None:
+    from contextlib import contextmanager
+    import jobradar.sources.manual as manual_mod
+
+    monkeypatch.setattr(manual_mod, "is_allowed_by_robots", lambda _u: True)
+    monkeypatch.setattr(manual_mod, "is_safe_external_url", lambda _u: True)
+
+    chunks_read = 0
+
+    class _HugeStreamResp:
+        status_code = 200
+        headers: dict[str, str] = {}
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_bytes(self, chunk_size: int = 65536):
+            nonlocal chunks_read
+            for _ in range(100):  # 100 * 64KB = 6.4 MB (> 2 MB)
+                chunks_read += 1
+                yield b"a" * 65536
+
+    @contextmanager
+    def _fake_stream(*_a, **_kw):
+        yield _HugeStreamResp()
+
+    monkeypatch.setattr(manual_mod.httpx, "stream", _fake_stream)
+    body, err = manual_mod._fetch_safe_html("https://jobs.example.com/huge")
+    assert err is None
+    assert body is not None
+    assert len(body) <= manual_mod.MAX_DOWNLOAD_BYTES
+    # Debe haberse detenido justo tras superar 2 MB (~33 chunks), no leer los 100 chunks
+    assert chunks_read < 40
+
+
+def test_personio_rejects_doctype_entity_and_oversized_xml(monkeypatch) -> None:
+    import pytest
+
+    ats = ATSSource()
+
+    xxe_resp = MagicMock()
+    xxe_resp.content = b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><workzag-jobs/>'
+    xxe_resp.text = xxe_resp.content.decode("utf-8")
+    xxe_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: xxe_resp)
+
+    with pytest.raises(ValueError, match="XML"):
+        ats._fetch_personio("evilco", "EvilCo")
+
+    huge_resp = MagicMock()
+    huge_resp.content = b"x" * (6 * 1024 * 1024)
+    huge_resp.text = huge_resp.content.decode("utf-8")
+    huge_resp.raise_for_status.return_value = None
+    monkeypatch.setattr("jobradar.sources.ats.httpx.get", lambda *a, **kw: huge_resp)
+
+    with pytest.raises(ValueError, match="XML"):
+        ats._fetch_personio("hugeco", "HugeCo")

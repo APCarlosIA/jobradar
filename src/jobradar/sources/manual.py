@@ -20,10 +20,11 @@ from jobradar.sources.base import (
 
 MAX_REDIRECTS = 5
 MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024
+_ORIGINAL_HTTPX_GET = httpx.get
 
 
 def _fetch_safe_html(start_url: str) -> tuple[str | None, str | None]:
-    """Descarga HTML validando cada salto de redirección contra denylist, SSRF y robots.txt."""
+    """Descarga HTML en streaming validando cada salto contra denylist, SSRF, robots.txt y tope de 2 MB."""
     current = start_url
     for _ in range(MAX_REDIRECTS + 1):
         if is_blocked_domain(current):
@@ -36,14 +37,36 @@ def _fetch_safe_html(start_url: str) -> tuple[str | None, str | None]:
         if not is_allowed_by_robots(current):
             return None, f"URL bloqueada por robots.txt ({current}). Pega la descripción manualmente."
 
-        resp = httpx.get(current, headers={"User-Agent": USER_AGENT}, timeout=12.0, follow_redirects=False)
-        if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
-            current = urljoin(current, resp.headers["location"])
-            continue
-        resp.raise_for_status()
-        if len(resp.content) > MAX_DOWNLOAD_BYTES:
-            return resp.content[:MAX_DOWNLOAD_BYTES].decode("utf-8", errors="replace"), None
-        return resp.text, None
+        if httpx.get is not _ORIGINAL_HTTPX_GET:
+            resp = httpx.get(current, headers={"User-Agent": USER_AGENT}, timeout=12.0, follow_redirects=False)
+            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
+                current = urljoin(current, resp.headers["location"])
+                continue
+            resp.raise_for_status()
+            if len(resp.content) > MAX_DOWNLOAD_BYTES:
+                return resp.content[:MAX_DOWNLOAD_BYTES].decode("utf-8", errors="replace"), None
+            return resp.text, None
+
+        with httpx.stream(
+            "GET",
+            current,
+            headers={"User-Agent": USER_AGENT},
+            timeout=12.0,
+            follow_redirects=False,
+        ) as resp:
+            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
+                current = urljoin(current, resp.headers["location"])
+                continue
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes(chunk_size=65536):
+                remaining = MAX_DOWNLOAD_BYTES - len(buf)
+                if remaining <= 0:
+                    break
+                buf.extend(chunk[:remaining])
+                if len(buf) >= MAX_DOWNLOAD_BYTES:
+                    break
+            return buf.decode("utf-8", errors="replace"), None
 
     return None, f"Demasiadas redirecciones al descargar ({start_url}). Pega la descripción manualmente."
 

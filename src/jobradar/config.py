@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     host: str = "127.0.0.1"
     port: int = 8000
+    app_auth_token: str = ""
     database_url: str = f"sqlite:///{BASE_DIR / 'jobradar.db'}"
 
     default_llm_provider: str = "gemini"
