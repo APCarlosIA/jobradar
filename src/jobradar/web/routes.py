@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import desc, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
 
+from jobradar.analytics import build_market_report, render_market_markdown
 from jobradar.config import get_settings
 from jobradar.db import get_db
 from jobradar.generation.projects import (
@@ -856,4 +857,43 @@ async def profile_save(
     return RedirectResponse(
         url=f"/profile?msg={quote_plus('Perfil guardado y resumen anonimizado reconstruido.')}",
         status_code=303,
+    )
+
+
+def _parse_market_days(days_param: str) -> tuple[int | None, str]:
+    clean = (days_param or "30").strip().lower()
+    if clean == "all":
+        return None, "all"
+    if clean in {"30", "90"}:
+        return int(clean), clean
+    return 30, "30"
+
+
+@router.get("/market", response_class=HTMLResponse)
+def market_view(
+    request: Request,
+    days: str = "30",
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    days_val, days_key = _parse_market_days(days)
+    report = build_market_report(db, days=days_val)
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "market.html",
+        {"report": report, "days_key": days_key},
+    )
+
+
+@router.get("/market/export.md")
+def market_export_md(
+    days: str = "30",
+    db: Session = Depends(get_db),
+) -> Response:
+    days_val, days_key = _parse_market_days(days)
+    report = build_market_report(db, days=days_val)
+    md = render_market_markdown(report)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="jobradar-market-{days_key}.md"'},
     )

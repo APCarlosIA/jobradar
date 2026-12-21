@@ -699,3 +699,32 @@ def test_quick_apply_pack_generates_missing_cover_letter_and_adapted_cv_only(tmp
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_market_radar_view_and_markdown_export_respect_strict_csp(tmp_path, monkeypatch) -> None:
+    import re
+
+    db_url = f"sqlite:///{tmp_path / 'market_web.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+
+    app = create_app()
+    with TestClient(app) as client:
+        r_mkt = client.get("/market?days=all")
+        assert r_mkt.status_code == 200
+        assert "default-src 'none'" in r_mkt.headers.get("content-security-policy", "")
+        assert re.search(r"<script(?![^>]*\bsrc=)[^>]*>", r_mkt.text, re.IGNORECASE) is None
+        assert "style=" not in r_mkt.text.lower()
+        assert "Radar de Mercado" in r_mkt.text
+
+        r_md = client.get("/market/export.md?days=all")
+        assert r_md.status_code == 200
+        assert "text/markdown" in r_md.headers.get("content-type", "")
+        assert "# Radar de Mercado" in r_md.text
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
