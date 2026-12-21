@@ -8,6 +8,7 @@ import ipaddress
 import math
 import re
 import socket
+import threading
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime, UTC
@@ -348,17 +349,20 @@ def is_allowed_by_robots(url: str, user_agent: str = USER_AGENT) -> bool:
 
 
 class RateLimiter:
-    """Limitador simple de frecuencia entre peticiones HTTP."""
+    """Limitador thread-safe de frecuencia entre peticiones HTTP."""
 
     def __init__(self, min_interval_sec: float = 0.5) -> None:
         self.min_interval_sec = min_interval_sec
         self._last_call = 0.0
+        self._lock = threading.Lock()
 
     def wait(self) -> None:
-        elapsed = time.monotonic() - self._last_call
-        if elapsed < self.min_interval_sec:
-            time.sleep(self.min_interval_sec - elapsed)
-        self._last_call = time.monotonic()
+        with self._lock:
+            now = time.monotonic()
+            elapsed = now - self._last_call
+            if elapsed < self.min_interval_sec:
+                time.sleep(self.min_interval_sec - elapsed)
+            self._last_call = time.monotonic()
 
 
 class JobSource(ABC):

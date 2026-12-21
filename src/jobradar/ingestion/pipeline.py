@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 import logging
 
@@ -49,36 +51,64 @@ def get_default_sources() -> list[JobSource]:
     ]
 
 
-def run_ingestion(db: Session, sources: list[JobSource] | None = None) -> list[SourceRun]:
-    """Ejecuta todas las fuentes; si una falla, registra el error y continúa."""
+def _fetch_one_source(src: JobSource) -> tuple[JobSource, datetime, list | None, Exception | None]:
+    started_at = datetime.now(UTC)
+    try:
+        raw_jobs = src.fetch()
+        return src, started_at, raw_jobs, None
+    except Exception as exc:  # noqa: BLE001 - aislamiento explícito por fuente
+        return src, started_at, None, exc
+
+
+def run_ingestion(
+    db: Session,
+    sources: list[JobSource] | None = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    max_workers: int = 6,
+) -> list[SourceRun]:
+    """Ejecuta las descargas de fuentes en paralelo y persiste en SQLite secuencialmente."""
     active_sources = sources if sources is not None else get_default_sources()
     runs: list[SourceRun] = []
+    total = len(active_sources)
+    if total == 0:
+        return runs
 
-    for src in active_sources:
-        run = SourceRun(source_name=src.name, started_at=datetime.now(UTC), status="ok")
-        try:
-            raw_jobs = src.fetch()
-            if raw_jobs:
-                purge_sample_fixtures(db, commit=False)
-            inserted, duplicates = ingest_jobs(db, raw_jobs)
-            run.fetched_count = len(raw_jobs)
-            run.inserted_count = inserted
-            run.duplicate_count = duplicates
-            partial_errors = getattr(src, "last_errors", None)
-            if partial_errors:
-                run.error_message = "Errores parciales: " + ", ".join(partial_errors[:10])
-            on_ingested = getattr(src, "on_ingested", None)
-            if callable(on_ingested):
-                on_ingested()
-        except Exception as exc:  # noqa: BLE001 - aislamiento explícito por fuente
-            db.rollback()
-            run.status = "error"
-            run.error_message = f"{type(exc).__name__}: {exc}"
-            logger.warning("Error ejecutando fuente '%s': %s", src.name, exc)
-        finally:
-            run.finished_at = datetime.now(UTC)
-            db.add(run)
-            db.commit()
-            runs.append(run)
+    workers = max(1, min(max_workers, total))
+    completed = 0
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_fetch_one_source, src) for src in active_sources]
+        for fut in as_completed(futures):
+            src, started_at, raw_jobs, fetch_exc = fut.result()
+            run = SourceRun(source_name=src.name, started_at=started_at, status="ok")
+            try:
+                if fetch_exc is not None:
+                    raise fetch_exc
+                assert raw_jobs is not None
+                if raw_jobs:
+                    purge_sample_fixtures(db, commit=False)
+                inserted, duplicates = ingest_jobs(db, raw_jobs)
+                run.fetched_count = len(raw_jobs)
+                run.inserted_count = inserted
+                run.duplicate_count = duplicates
+                partial_errors = getattr(src, "last_errors", None)
+                if partial_errors:
+                    run.error_message = "Errores parciales: " + ", ".join(partial_errors[:10])
+                on_ingested = getattr(src, "on_ingested", None)
+                if callable(on_ingested):
+                    on_ingested()
+            except Exception as exc:  # noqa: BLE001 - aislamiento explícito por fuente
+                db.rollback()
+                run.status = "error"
+                run.error_message = f"{type(exc).__name__}: {exc}"
+                logger.warning("Error ejecutando fuente '%s': %s", src.name, exc)
+            finally:
+                run.finished_at = datetime.now(UTC)
+                db.add(run)
+                db.commit()
+                runs.append(run)
+                completed += 1
+                if on_progress is not None:
+                    on_progress(completed, total, src.name)
 
     return runs

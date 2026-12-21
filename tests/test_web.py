@@ -414,3 +414,64 @@ def test_csp_headers_and_offline_local_assets(tmp_path, monkeypatch) -> None:
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_refresh_runs_in_background_prevents_overlap_and_exposes_status(tmp_path, monkeypatch) -> None:
+    import threading
+    import time
+
+    db_url = f"sqlite:///{tmp_path / 'bg_refresh.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    import jobradar.db as db_mod
+    from jobradar.models import SourceRun
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    init_db(db_url)
+
+    started = threading.Event()
+    release = threading.Event()
+    run_calls = 0
+
+    def _fake_run_ingestion(db, sources=None, on_progress=None, max_workers=6):
+        nonlocal run_calls
+        run_calls += 1
+        started.set()
+        release.wait(timeout=2.0)
+        if on_progress:
+            on_progress(1, 1, "fake_bg")
+        return [SourceRun(source_name="fake_bg", status="ok", fetched_count=2, inserted_count=2, duplicate_count=0)]
+
+    monkeypatch.setattr("jobradar.web.refresh_manager.run_ingestion", _fake_run_ingestion)
+    monkeypatch.setattr("jobradar.web.refresh_manager.run_prefilter", lambda db, prefs: (2, 0))
+
+    app = create_app()
+    with TestClient(app) as client:
+        r1 = client.post("/actions/refresh", headers={"HX-Request": "true"})
+        assert r1.status_code == 200
+        assert "/actions/refresh/status" in r1.text
+        assert started.wait(timeout=1.5)
+
+        # Segundo clic simultáneo no debe duplicar la ejecución
+        r2 = client.post("/actions/refresh", headers={"HX-Request": "true"})
+        assert r2.status_code == 200
+        assert "en curso" in r2.text.lower() or "actualizando" in r2.text.lower()
+
+        release.set()
+
+        # Esperar a que termine el hilo de fondo
+        final_html = ""
+        for _ in range(30):
+            st = client.get("/actions/refresh/status")
+            assert st.status_code == 200
+            final_html = st.text
+            if "hx-trigger" not in final_html:
+                break
+            time.sleep(0.05)
+
+        assert "2 ofertas nuevas" in final_html
+        assert run_calls == 1
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None

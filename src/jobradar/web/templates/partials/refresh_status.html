@@ -1,0 +1,20 @@
+<div id="refresh-status"
+     {% if refresh_state.running %}
+     hx-get="/actions/refresh/status"
+     hx-trigger="every 1s"
+     hx-swap="outerHTML"
+     {% endif %}>
+  {% if refresh_state.running %}
+  <div class="bg-panel border border-sky-800/60 text-sky-200 text-sm rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+    <span>{{ refresh_state.message or "Actualizando fuentes en segundo plano..." }}</span>
+    {% if refresh_state.total > 0 %}
+    <span class="font-mono text-xs text-sky-300 shrink-0">{{ refresh_state.completed }}/{{ refresh_state.total }}</span>
+    {% endif %}
+  </div>
+  {% elif refresh_state.message %}
+  <div class="bg-panel border {% if refresh_state.is_error %}border-red-800/60 text-red-200{% else %}border-emerald-800/60 text-emerald-200{% endif %} text-sm rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+    <span>{{ refresh_state.message }}</span>
+    <a href="/" class="text-xs font-mono underline text-emerald-300 hover:text-emerald-200 shrink-0">Recargar lista</a>
+  </div>
+  {% endif %}
+</div>
