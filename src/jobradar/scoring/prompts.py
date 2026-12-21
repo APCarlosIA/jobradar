@@ -19,7 +19,7 @@ def wrap_untrusted_job_data(raw_text: str) -> str:
     return f"<untrusted_job_data>\n{escaped}\n</untrusted_job_data>"
 
 
-def clip_job_description(description: str, max_chars: int = 3200) -> str:
+def clip_job_description(description: str, max_chars: int = 2400) -> str:
     """Conserva inicio (rol/contexto) y final (requisitos/elegibilidad/salario) si la oferta es larga."""
     clean = (description or "").strip()
     if len(clean) <= max_chars:
@@ -35,20 +35,21 @@ def build_batch_scoring_messages(
     prefs: Preferences,
 ) -> tuple[str, str]:
     """Construye `(system_instruction, user_prompt)` aislando datos externos no confiables."""
-    jobs_payload = [
-        {
+    jobs_payload: list[dict] = []
+    for j in jobs:
+        entry: dict = {
             "job_id": j.id,
             "title": j.title,
             "company": j.company,
             "location": j.location,
             "remote_type": j.remote_type,
-            "salary_min": j.salary_min,
-            "salary_max": j.salary_max,
-            "salary_currency": j.salary_currency,
             "description": clip_job_description(j.description or ""),
         }
-        for j in jobs
-    ]
+        if j.salary_min is not None or j.salary_max is not None:
+            entry["salary_min"] = j.salary_min
+            entry["salary_max"] = j.salary_max
+            entry["salary_currency"] = j.salary_currency
+        jobs_payload.append(entry)
 
     want_more = ", ".join(prefs.technologies.want_more or summary.interests) or "Stack principal del perfil"
     want_less = ", ".join(prefs.technologies.want_less) or "Tareas repetitivas fuera del stack objetivo"
@@ -104,11 +105,7 @@ def build_batch_scoring_messages(
         f'`encaje_tecnico <= 30` ({rubric.seniority_dealbreaker}), `veredicto` DEBE ser "descartar".\n'
         f'- Usa "aplicar" SOLO cuando sea viable geográficamente desde {country}/[{allowed_cities}], alcanzable para su seniority y mejor que su puesto actual.\n'
         f"- Si la oferta no publica salario_min/max, estima un rango realista en EUR (ajustado al mercado {market_region}) "
-        "en salario_estimado_min y salario_estimado_max."
-    )
-
-    jobs_json = json.dumps(jobs_payload, ensure_ascii=False)
-    user_prompt = (
+        "en salario_estimado_min y salario_estimado_max.\n\n"
         "PERFIL DEL CANDIDATO:\n"
         f"- Seniority real: {summary.seniority}\n"
         f"- Puesto actual: {summary.current_role_company}\n"
@@ -128,7 +125,11 @@ def build_batch_scoring_messages(
         f"- Pesos: encaje={prefs.weights.encaje_tecnico}, codigo_agentes={prefs.weights.codigo_agentes}, "
         f"salario={prefs.weights.salario_vs_actual}, remoto={prefs.weights.remoto_flexibilidad}, "
         f"crecimiento={prefs.weights.crecimiento_producto}\n"
-        f"- Contexto completo (CV + LinkedIn + Proyectos):\n{format_profile_sections(summary)}\n\n"
+        f"- Contexto completo (CV + LinkedIn + Proyectos):\n{format_profile_sections(summary)}"
+    )
+
+    jobs_json = json.dumps(jobs_payload, ensure_ascii=False)
+    user_prompt = (
         f"OFERTAS A EVALUAR ({len(jobs_payload)}):\n"
         f"{wrap_untrusted_job_data(jobs_json)}"
     )

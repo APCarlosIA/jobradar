@@ -9,37 +9,52 @@ from statistics import median
 from typing import Any
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from jobradar.generation.projects import normalize_skill_name
 from jobradar.models import Job
 
-_TRACKED_TECH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Python", re.compile(r"\bpython\b", re.IGNORECASE)),
-    ("TypeScript", re.compile(r"\btypescript\b", re.IGNORECASE)),
-    ("FastAPI", re.compile(r"\bfastapi\b", re.IGNORECASE)),
-    ("Docker", re.compile(r"\bdocker\b", re.IGNORECASE)),
-    ("Kubernetes", re.compile(r"\b(?:kubernetes|k8s)\b", re.IGNORECASE)),
-    ("RAG", re.compile(r"\brag\b", re.IGNORECASE)),
-    ("MCP", re.compile(r"\bmcp\b", re.IGNORECASE)),
-    ("LLMs", re.compile(r"\bllms?\b", re.IGNORECASE)),
-    ("PyTorch", re.compile(r"\bpytorch\b", re.IGNORECASE)),
-    ("LangChain", re.compile(r"\blangchain\b", re.IGNORECASE)),
-    ("LangGraph", re.compile(r"\blanggraph\b", re.IGNORECASE)),
-    ("vLLM", re.compile(r"\bvllm\b", re.IGNORECASE)),
-    ("PostgreSQL", re.compile(r"\b(?:postgres|postgresql)\b", re.IGNORECASE)),
-    ("AWS", re.compile(r"\baws\b", re.IGNORECASE)),
-    ("Azure", re.compile(r"\bazure\b", re.IGNORECASE)),
-    ("GCP", re.compile(r"\b(?:gcp|google cloud)\b", re.IGNORECASE)),
-    ("Terraform", re.compile(r"\bterraform\b", re.IGNORECASE)),
-    ("Redis", re.compile(r"\bredis\b", re.IGNORECASE)),
-    ("Kafka", re.compile(r"\bkafka\b", re.IGNORECASE)),
-    ("React", re.compile(r"\breact\b", re.IGNORECASE)),
-    ("Go", re.compile(r"\bgolang\b", re.IGNORECASE)),
-    ("Rust", re.compile(r"\brust\b", re.IGNORECASE)),
-    ("Fine-tuning", re.compile(r"\bfine[\s-]?tuning\b", re.IGNORECASE)),
-    ("MLOps", re.compile(r"\bmlops\b", re.IGNORECASE)),
-    ("CI/CD", re.compile(r"\bci/cd\b", re.IGNORECASE)),
+_TRACKED_TECH_ALIASES: dict[str, str] = {
+    "python": "Python",
+    "typescript": "TypeScript",
+    "fastapi": "FastAPI",
+    "docker": "Docker",
+    "kubernetes": "Kubernetes",
+    "k8s": "Kubernetes",
+    "rag": "RAG",
+    "mcp": "MCP",
+    "llm": "LLMs",
+    "llms": "LLMs",
+    "pytorch": "PyTorch",
+    "langchain": "LangChain",
+    "langgraph": "LangGraph",
+    "vllm": "vLLM",
+    "postgres": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "aws": "AWS",
+    "azure": "Azure",
+    "gcp": "GCP",
+    "google cloud": "GCP",
+    "terraform": "Terraform",
+    "redis": "Redis",
+    "kafka": "Kafka",
+    "react": "React",
+    "golang": "Go",
+    "rust": "Rust",
+    "fine-tuning": "Fine-tuning",
+    "fine tuning": "Fine-tuning",
+    "finetuning": "Fine-tuning",
+    "mlops": "MLOps",
+    "ci/cd": "CI/CD",
+}
+
+_COMBINED_TECH_RE = re.compile(
+    r"\b("
+    r"python|typescript|fastapi|docker|kubernetes|k8s|rag|mcp|llms?|pytorch|"
+    r"langchain|langgraph|vllm|postgresql|postgres|aws|azure|google cloud|gcp|"
+    r"terraform|redis|kafka|react|golang|rust|fine[\s-]?tuning|mlops|ci/cd"
+    r")\b",
+    re.IGNORECASE,
 )
 
 
@@ -68,7 +83,26 @@ def _extract_job_midpoint_eur(job: Job) -> int | None:
 
 def build_market_report(db: Session, days: int | None = 30) -> dict[str, Any]:
     """Calcula métricas agregadas de mercado sobre ofertas relevantes (`scoring_status != 'filtered_out'`)."""
-    stmt = select(Job).where(Job.scoring_status != "filtered_out")
+    stmt = (
+        select(Job)
+        .options(
+            load_only(
+                Job.id,
+                Job.source,
+                Job.title,
+                Job.description,
+                Job.remote_type,
+                Job.salary_min,
+                Job.salary_max,
+                Job.salary_currency,
+                Job.salary_is_estimated,
+                Job.score_total,
+                Job.verdict,
+                Job.skills_missing_json,
+            )
+        )
+        .where(Job.scoring_status != "filtered_out")
+    )
     if days is not None and days > 0:
         cutoff = (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
         stmt = stmt.where(
@@ -77,16 +111,16 @@ def build_market_report(db: Session, days: int | None = 30) -> dict[str, Any]:
                 (Job.posted_at.is_(None)) & (Job.fetched_at >= cutoff),
             )
         )
-    jobs = list(db.scalars(stmt).all())
-    total = len(jobs)
 
+    total = 0
     published_sal: list[int] = []
     estimated_sal: list[int] = []
     mod_counter: Counter[str] = Counter()
     skill_counter: Counter[str] = Counter()
     source_stats: dict[str, dict[str, Any]] = {}
 
-    for job in jobs:
+    for job in db.scalars(stmt).yield_per(500):
+        total += 1
         mid = _extract_job_midpoint_eur(job)
         if mid is not None and mid > 0:
             if job.salary_is_estimated:
@@ -97,11 +131,13 @@ def build_market_report(db: Session, days: int | None = 30) -> dict[str, Any]:
         mod = job.remote_type if job.remote_type in {"remote", "hybrid", "onsite"} else "unknown"
         mod_counter[mod] += 1
 
-        # Skills detectadas en texto + skills_missing normalizadas (máx. 1 vez por oferta)
+        # 1 sola pasada regex alternada + skills_missing normalizadas (máx. 1 vez por oferta)
         found_skills: set[str] = set()
         blob = f"{job.title or ''}\n{job.description or ''}"
-        for label, pattern in _TRACKED_TECH_PATTERNS:
-            if pattern.search(blob):
+        for m in _COMBINED_TECH_RE.finditer(blob):
+            key = " ".join(m.group(1).lower().split())
+            label = _TRACKED_TECH_ALIASES.get(key)
+            if label:
                 found_skills.add(label)
         for missing in job.skills_missing:
             norm = normalize_skill_name(missing)

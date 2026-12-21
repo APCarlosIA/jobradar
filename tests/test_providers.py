@@ -302,7 +302,7 @@ def test_gemini_sends_system_instruction_max_output_tokens_and_tracks_usage() ->
     gemini = GeminiApiProvider(api_key="fake", client=CapturingGeminiClient())
     gemini.score_batch("user payload", system_instruction="SYS_RULES")
     assert captured["config"]["system_instruction"] == "SYS_RULES"
-    assert captured["config"]["max_output_tokens"] == 4096
+    assert captured["config"]["max_output_tokens"] == 8192
     assert gemini.last_usage == (1234, 321)
 
     gemini.generate_text("gen payload", system_instruction="GEN_RULES")

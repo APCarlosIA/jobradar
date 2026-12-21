@@ -8,7 +8,7 @@ from collections import Counter
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import desc, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from jobradar.models import Job, ProjectProposal, ProjectProposalOutput
 from jobradar.profile.builder import ProfileSummary, format_profile_sections
@@ -77,6 +77,7 @@ def get_top_jobs_and_gaps(db: Session, max_gaps: int = 25) -> tuple[list[Job], l
     top_jobs = list(
         db.scalars(
             select(Job)
+            .options(defer(Job.description), defer(Job.notes))
             .where(
                 Job.scoring_status != "filtered_out",
                 or_(
@@ -348,14 +349,21 @@ def generate_project_proposals(
 
 
 def _normalized_skill_set(skills: list[str]) -> set[str]:
-    return {normalize_skill_name(s).lower() for s in skills if normalize_skill_name(s)}
+    return {norm.lower() for s in skills if (norm := normalize_skill_name(s))}
 
 
-def count_matching_jobs_for_gaps(jobs: list[Job], target_gaps: list[str]) -> int:
+def count_matching_jobs_for_gaps(
+    jobs: list[Job],
+    target_gaps: list[str],
+    *,
+    precomputed_job_gaps: list[set[str]] | None = None,
+) -> int:
     """Cuenta cuántas ofertas activas tienen al menos un gap cubierto por `target_gaps`."""
     gap_set = _normalized_skill_set(target_gaps)
     if not gap_set:
         return 0
+    if precomputed_job_gaps is not None:
+        return sum(1 for jset in precomputed_job_gaps if jset & gap_set)
     return sum(1 for j in jobs if _normalized_skill_set(j.skills_missing) & gap_set)
 
 
@@ -395,7 +403,9 @@ def complete_project_proposal(
     queued = 0
     if gap_set:
         candidates = db.scalars(
-            select(Job).where(
+            select(Job)
+            .options(defer(Job.description), defer(Job.notes))
+            .where(
                 Job.scoring_status == "scored",
                 Job.kanban_status != "descartada",
                 Job.skills_missing_json.is_not(None),

@@ -7,7 +7,7 @@ import json
 from datetime import datetime, UTC
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from jobradar.config import get_settings
 from jobradar.models import Job, JobScoreOutput, LlmUsage, SubScoresSchema
@@ -73,7 +73,11 @@ def compute_weighted_score(
 
 def recalculate_stored_scores(db: Session, prefs: Preferences) -> int:
     """Recalcula `score_total` en ofertas ya puntuadas sin gastar cuota LLM."""
-    scored_jobs = db.scalars(select(Job).where(Job.subscores_json.is_not(None))).all()
+    scored_jobs = db.scalars(
+        select(Job)
+        .options(defer(Job.description), defer(Job.notes))
+        .where(Job.subscores_json.is_not(None))
+    ).all()
     updated = 0
     for job in scored_jobs:
         if job.source.startswith("fixture:"):

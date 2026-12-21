@@ -83,6 +83,17 @@ def ensure_schema_migrations(engine) -> None:
                         col_type,
                     )
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+        jobs_cols = {
+            row[1] for row in conn.execute(text("PRAGMA table_info(jobs)")).fetchall()
+        }
+        for idx_name, col_name in (
+            ("ix_jobs_posted_at", "posted_at"),
+            ("ix_jobs_fetched_at", "fetched_at"),
+            ("ix_jobs_verdict", "verdict"),
+            ("ix_jobs_notified_at", "notified_at"),
+        ):
+            if col_name in jobs_cols:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON jobs ({col_name})"))
 
 
 def ensure_fts5_index(engine) -> None:

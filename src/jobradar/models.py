@@ -46,8 +46,8 @@ class Job(Base):
     salary_currency: Mapped[str] = mapped_column(String(10), default="EUR")
     salary_is_estimated: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     kanban_status: Mapped[str] = mapped_column(String(30), default="nueva", index=True)
     notes: Mapped[str] = mapped_column(Text, default="")
@@ -60,33 +60,42 @@ class Job(Base):
     reasons_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     risks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     skills_missing_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    verdict: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    verdict: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
     comparison_sentence: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     scored_by_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     generated_docs: Mapped[list[GeneratedDoc]] = relationship(
         back_populates="job", cascade="all, delete-orphan"
     )
 
+    def _cached_json(self, key: str, raw: str | None, empty_factory):
+        cache_attr = f"_json_cache_{key}"
+        cached = self.__dict__.get(cache_attr)
+        if cached is not None and cached[0] == raw:
+            return cached[1]
+        parsed = json.loads(raw) if raw else empty_factory()
+        self.__dict__[cache_attr] = (raw, parsed)
+        return parsed
+
     @property
     def subscores(self) -> dict[str, int]:
-        return json.loads(self.subscores_json) if self.subscores_json else {}
+        return self._cached_json("subscores", self.subscores_json, dict)
 
     @property
     def reasons(self) -> list[str]:
-        return json.loads(self.reasons_json) if self.reasons_json else []
+        return self._cached_json("reasons", self.reasons_json, list)
 
     @property
     def risks(self) -> list[str]:
-        return json.loads(self.risks_json) if self.risks_json else []
+        return self._cached_json("risks", self.risks_json, list)
 
     @property
     def skills_missing(self) -> list[str]:
-        return json.loads(self.skills_missing_json) if self.skills_missing_json else []
+        return self._cached_json("skills_missing", self.skills_missing_json, list)
 
     @property
     def effective_date(self) -> datetime | None:
@@ -173,21 +182,30 @@ class ProjectProposal(Base):
     analyzed_jobs_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    def _cached_json(self, key: str, raw: str | None):
+        cache_attr = f"_json_cache_{key}"
+        cached = self.__dict__.get(cache_attr)
+        if cached is not None and cached[0] == raw:
+            return cached[1]
+        parsed = json.loads(raw) if raw else []
+        self.__dict__[cache_attr] = (raw, parsed)
+        return parsed
+
     @property
     def target_gaps(self) -> list[str]:
-        return json.loads(self.target_gaps_json) if self.target_gaps_json else []
+        return self._cached_json("target_gaps", self.target_gaps_json)
 
     @property
     def tech_stack(self) -> list[str]:
-        return json.loads(self.tech_stack_json) if self.tech_stack_json else []
+        return self._cached_json("tech_stack", self.tech_stack_json)
 
     @property
     def learning_outcomes(self) -> list[str]:
-        return json.loads(self.learning_outcomes_json) if self.learning_outcomes_json else []
+        return self._cached_json("learning_outcomes", self.learning_outcomes_json)
 
     @property
     def milestones(self) -> list[str]:
-        return json.loads(self.milestones_json) if self.milestones_json else []
+        return self._cached_json("milestones", self.milestones_json)
 
 
 class SubScoresSchema(BaseModel):
