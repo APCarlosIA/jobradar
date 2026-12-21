@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 
 from jobradar.config import get_settings
 from jobradar.db import get_db
-from jobradar.generation.projects import generate_project_proposals, get_top_jobs_and_gaps
+from jobradar.generation.projects import (
+    complete_project_proposal,
+    count_matching_jobs_for_gaps,
+    generate_project_proposals,
+    get_top_jobs_and_gaps,
+)
 from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
@@ -576,6 +581,9 @@ def _build_gaps_context(
 
     counts = {st: sum(1 for p in all_proposals if p.status == st) for st in PROJECT_STATUSES}
     counts["all"] = len(all_proposals)
+    impact_counts = {
+        p.id: count_matching_jobs_for_gaps(top_jobs, p.target_gaps) for p in all_proposals
+    }
 
     settings = get_settings()
     return {
@@ -583,6 +591,7 @@ def _build_gaps_context(
         "analyzed_jobs": len(top_jobs),
         "proposals": proposals,
         "proposal_counts": counts,
+        "proposal_impact_counts": impact_counts,
         "project_statuses": PROJECT_STATUSES,
         "status_filter": status_clean,
         "default_provider": selected_provider or settings.default_llm_provider,
@@ -645,6 +654,13 @@ def update_project_proposal_status(
     if status in PROJECT_STATUSES:
         proposal.status = status
         db.commit()
+        if status == "completado":
+            queued = complete_project_proposal(db, proposal)
+            msg = (
+                f"Proyecto '{proposal.title}' añadido a tu perfil (projects.md + profile_summary.json). "
+                f"{queued} oferta(s) afectada(s) encolada(s) para re-scoring."
+            )
+            return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     return RedirectResponse(url="/gaps", status_code=303)
 
 

@@ -357,3 +357,90 @@ def test_get_top_jobs_and_gaps_normalizes_aliases_and_case(tmp_path) -> None:
     assert by_skill.get("Kubernetes") == 2
     assert by_skill.get("PyTorch") == 2
     get_engine(db_url).dispose()
+
+
+def test_complete_project_proposal_updates_profile_and_queues_affected_jobs(tmp_path, monkeypatch) -> None:
+    from jobradar.generation.projects import complete_project_proposal, count_matching_jobs_for_gaps
+    from jobradar.models import ProjectProposal
+
+    db_url = f"sqlite:///{tmp_path / 'c2_loop.db'}"
+    profile_dir = tmp_path / "profile_c2"
+    profile_dir.mkdir()
+    (profile_dir / "projects.md").write_text("# Proyectos\n- Proyecto previo\n", encoding="utf-8")
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("PROFILE_DIR", str(profile_dir))
+
+    import jobradar.db as db_mod
+
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+
+    with factory() as db:
+        j_affected = Job(
+            source="remotive",
+            dedup_key="c2|aff|remote",
+            title="MLOps Engineer",
+            company="K8sCo",
+            scoring_status="scored",
+            score_total=72.0,
+            verdict="guardar",
+            skills_missing_json=json.dumps(["k8s", "vLLM"]),
+        )
+        j_unrelated = Job(
+            source="remotive",
+            dedup_key="c2|unrel|remote",
+            title="Frontend Engineer",
+            company="WebCo",
+            scoring_status="scored",
+            score_total=70.0,
+            verdict="guardar",
+            skills_missing_json=json.dumps(["React"]),
+        )
+        proposal = ProjectProposal(
+            title="Cluster de inferencia vLLM en Kubernetes",
+            summary="Despliegue reproducible con Helm y benchmarks de latencia.",
+            target_gaps_json=json.dumps(["Kubernetes", "vLLM"]),
+            tech_stack_json=json.dumps(["Kubernetes", "vLLM", "Docker", "FastAPI"]),
+            portfolio_pitch="Desplegué un servicio de inferencia vLLM escalable en Kubernetes.",
+            status="en_curso",
+        )
+        db.add_all([j_affected, j_unrelated, proposal])
+        db.commit()
+        db.refresh(proposal)
+
+        assert count_matching_jobs_for_gaps([j_affected, j_unrelated], proposal.target_gaps) == 1
+
+        # Completar 1ª vez: inyecta en projects.md, reconstruye profile_summary.json y encola j_affected
+        queued = complete_project_proposal(db, proposal, profile_dir=profile_dir)
+        assert queued == 1
+
+        # Completar 2ª vez: idempotente en projects.md (no duplica el bloque)
+        complete_project_proposal(db, proposal, profile_dir=profile_dir)
+        projects_md = (profile_dir / "projects.md").read_text(encoding="utf-8")
+        assert projects_md.count(f"<!-- jobradar:project:{proposal.id} -->") == 1
+        assert "Cluster de inferencia vLLM en Kubernetes" in projects_md
+        assert (profile_dir / "profile_summary.json").exists()
+
+        db.refresh(j_affected)
+        db.refresh(j_unrelated)
+        assert j_affected.scoring_status == "pending_score"
+        assert j_unrelated.scoring_status == "scored"
+
+    # Flujo web POST /gaps/projects/{id}/status -> completado muestra banner y badge en /gaps
+    app = create_app()
+    with TestClient(app) as client:
+        r_gaps = client.get("/gaps")
+        assert r_gaps.status_code == 200
+        r_done = client.post(
+            f"/gaps/projects/{proposal.id}/status",
+            data={"status": "completado"},
+            follow_redirects=False,
+        )
+        assert r_done.status_code == 303
+        assert "msg=" in r_done.headers["location"]
+
+    get_engine(db_url).dispose()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
