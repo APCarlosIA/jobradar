@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Radar de Mercado — Job Radar{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div>
+      <h1 class="text-xl font-semibold text-slate-100">Radar de Mercado y Demanda</h1>
+      <p class="text-sm text-slate-400 mt-0.5">
+        Basado en <span class="font-mono text-slate-200">{{ report.total_jobs }}</span> ofertas relevantes (excluyendo <span class="font-mono text-xs">filtered_out</span>).
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+      <a href="/market?days=30" class="px-2.5 py-1.5 rounded border {% if days_key == '30' %}bg-emerald-950/60 border-emerald-700 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">30 días</a>
+      <a href="/market?days=90" class="px-2.5 py-1.5 rounded border {% if days_key == '90' %}bg-emerald-950/60 border-emerald-700 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">90 días</a>
+      <a href="/market?days=all" class="px-2.5 py-1.5 rounded border {% if days_key == 'all' %}bg-emerald-950/60 border-emerald-700 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">Todo</a>
+      <a href="/market/export.md?days={{ days_key }}" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700">Exportar .md</a>
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-3">
+      <h2 class="text-base font-semibold text-slate-100">Bandas salariales (EUR / año)</h2>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <div class="bg-canvas border border-borderSubtle rounded p-3.5 space-y-1">
+          <div class="text-xs font-mono uppercase text-emerald-300">Publicados ({{ report.salaries_published.count }})</div>
+          {% if report.salaries_published.count > 0 %}
+          <div class="text-2xl font-mono font-bold text-slate-100">{{ report.salaries_published.median }} €</div>
+          <div class="text-xs font-mono text-slate-400">p25: {{ report.salaries_published.p25 }} € · p75: {{ report.salaries_published.p75 }} €</div>
+          {% else %}
+          <div class="text-xs text-slate-500">Sin salarios publicados en esta ventana</div>
+          {% endif %}
+        </div>
+        <div class="bg-canvas border border-borderSubtle rounded p-3.5 space-y-1">
+          <div class="text-xs font-mono uppercase text-amber-300">Estimados LLM ({{ report.salaries_estimated.count }})</div>
+          {% if report.salaries_estimated.count > 0 %}
+          <div class="text-2xl font-mono font-bold text-slate-100">{{ report.salaries_estimated.median }} €</div>
+          <div class="text-xs font-mono text-slate-400">p25: {{ report.salaries_estimated.p25 }} € · p75: {{ report.salaries_estimated.p75 }} €</div>
+          {% else %}
+          <div class="text-xs text-slate-500">Sin salarios estimados aún</div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-3">
+      <h2 class="text-base font-semibold text-slate-100">Modalidad de trabajo</h2>
+      <div class="space-y-2.5 text-xs">
+        {% for key, label in [('remote', '100 % Remoto'), ('hybrid', 'Híbrido'), ('onsite', 'Presencial'), ('unknown', 'Sin especificar')] %}
+        {% set item = report.modalities[key] %}
+        <div class="space-y-1">
+          <div class="flex justify-between font-mono text-slate-300">
+            <span>{{ label }}</span>
+            <span>{{ item.count }} ({{ item.pct }}%)</span>
+          </div>
+          <progress value="{{ item.pct }}" max="100" class="w-full h-2 rounded overflow-hidden accent-emerald-500"></progress>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-6">
+    <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-3">
+      <h2 class="text-base font-semibold text-slate-100">Top 15 tecnologías demandadas</h2>
+      <div class="space-y-2 text-xs">
+        {% for item in report.top_skills %}
+        <div class="space-y-1">
+          <div class="flex justify-between font-mono text-slate-300">
+            <span>{{ item.skill }}</span>
+            <span>{{ item.count }} ({{ item.pct }}%)</span>
+          </div>
+          <progress value="{{ item.pct }}" max="100" class="w-full h-1.5 rounded overflow-hidden accent-emerald-500"></progress>
+        </div>
+        {% else %}
+        <p class="text-slate-500">Sin datos suficientes en esta ventana.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-3">
+      <h2 class="text-base font-semibold text-slate-100">Rendimiento por fuente</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="font-mono text-slate-400 border-b border-borderSubtle">
+            <tr>
+              <th class="py-2 pr-2">Fuente</th>
+              <th class="py-2 px-2 text-right">Relevantes</th>
+              <th class="py-2 px-2 text-right">Aplicar</th>
+              <th class="py-2 pl-2 text-right">Score medio</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-borderSubtle/60 font-mono text-slate-300">
+            {% for src in report.sources %}
+            <tr>
+              <td class="py-2 pr-2">{{ src.source }}</td>
+              <td class="py-2 px-2 text-right">{{ src.total }}</td>
+              <td class="py-2 px-2 text-right text-emerald-300">{{ src.aplicar }}</td>
+              <td class="py-2 pl-2 text-right">{{ src.avg_score if src.avg_score is not none else '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="py-3 text-slate-500">Sin fuentes evaluadas aún.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
