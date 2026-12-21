@@ -100,3 +100,29 @@ def load_preferences(profile_dir: Path | None = None) -> Preferences:
 
     data: dict[str, Any] = yaml.safe_load(pref_path.read_text(encoding="utf-8")) or {}
     return Preferences.model_validate(data)
+
+
+def has_configured_profile(profile_dir: Path | None = None) -> bool:
+    """Devuelve True si el usuario ya configuró `preferences.yaml` o algún CV en `profile/`."""
+    pdir = profile_dir or get_settings().profile_dir
+    return any(
+        (pdir / fname).exists()
+        for fname in ("preferences.yaml", "cv.pdf", "cv.md")
+    )
+
+
+def save_preferences(prefs: Preferences, profile_dir: Path | None = None) -> Path:
+    """Valida y guarda `profile/preferences.yaml` de forma atómica."""
+    pdir = profile_dir or get_settings().profile_dir
+    pdir.mkdir(parents=True, exist_ok=True)
+    validated = Preferences.model_validate(prefs.model_dump())
+    target = pdir / "preferences.yaml"
+    tmp_path = pdir / "preferences.yaml.tmp"
+    content = yaml.safe_dump(
+        validated.model_dump(),
+        allow_unicode=True,
+        sort_keys=False,
+    )
+    tmp_path.write_text(content, encoding="utf-8")
+    tmp_path.replace(target)
+    return target
