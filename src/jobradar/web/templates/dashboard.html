@@ -11,7 +11,7 @@
         {% if usages %}
         · Uso hoy:
         {% for u in usages %}
-          <span class="font-mono text-xs text-slate-300">{{ u.provider }}: {{ u.requests_count }} req / {{ u.jobs_scored_count }} ofertas</span>{% if not loop.last %}, {% endif %}
+          <span class="font-mono text-xs text-slate-300">{{ u.provider }}: {{ u.requests_count }} req / {{ u.jobs_scored_count }} ofertas{% if u.input_tokens or u.output_tokens %} / {{ u.input_tokens }} in · {{ u.output_tokens }} out tok{% endif %}</span>{% if not loop.last %}, {% endif %}
         {% endfor %}
         {% endif %}
       </p>

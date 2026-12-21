@@ -128,6 +128,8 @@ class LlmUsage(Base):
     usage_date: Mapped[str] = mapped_column(String(10), index=True)
     requests_count: Mapped[int] = mapped_column(Integer, default=0)
     jobs_scored_count: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     quota_reset_info: Mapped[str | None] = mapped_column(String(160), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

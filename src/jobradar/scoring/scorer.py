@@ -9,11 +9,21 @@ from datetime import datetime, UTC
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from jobradar.config import get_settings
 from jobradar.models import Job, JobScoreOutput, LlmUsage, SubScoresSchema
 from jobradar.profile.builder import ProfileSummary
 from jobradar.profile.preferences import Preferences, WeightsConfig
-from jobradar.scoring.prompts import PROMPT_VERSION, build_batch_scoring_prompt, clip_job_description
-from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError
+from jobradar.scoring.prompts import (
+    PROMPT_VERSION,
+    build_batch_scoring_messages,
+    clip_job_description,
+)
+from jobradar.scoring.providers.base import (
+    LLMProvider,
+    ProviderError,
+    QuotaExhaustedError,
+    call_score_batch,
+)
 
 
 def compute_weighted_score(
@@ -146,7 +156,10 @@ def score_pending_jobs(
 
     usage = _get_or_create_usage(db, provider.name)
     scored_count = 0
-    effective_max_batches = 1 if (max_batches is None and provider.name == "agy") else max_batches
+    if max_batches is None:
+        effective_max_batches = 1 if provider.name == "agy" else max(1, get_settings().max_score_batches)
+    else:
+        effective_max_batches = max_batches
     batches_run = 0
 
     for idx in range(0, len(to_score), batch_size):
@@ -154,10 +167,15 @@ def score_pending_jobs(
             break
         batches_run += 1
         batch = to_score[idx : idx + batch_size]
-        prompt = build_batch_scoring_prompt(batch, summary, prefs)
+        system_prompt, user_prompt = build_batch_scoring_messages(batch, summary, prefs)
         try:
-            outputs: list[JobScoreOutput] = provider.score_batch(prompt)
+            outputs: list[JobScoreOutput] = call_score_batch(
+                provider, user_prompt, system_instruction=system_prompt
+            )
             usage.requests_count += 1
+            in_tok, out_tok = getattr(provider, "last_usage", (0, 0))
+            usage.input_tokens = (usage.input_tokens or 0) + in_tok
+            usage.output_tokens = (usage.output_tokens or 0) + out_tok
             usage.last_error = None
         except QuotaExhaustedError as exc:
             usage.requests_count += 1

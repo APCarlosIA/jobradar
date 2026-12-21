@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{BASE_DIR / 'jobradar.db'}"
 
     default_llm_provider: str = "gemini"
+    max_score_batches: int = 3
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"

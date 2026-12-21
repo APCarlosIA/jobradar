@@ -261,3 +261,83 @@ def test_extract_json_array_preserves_valid_items_when_one_is_malformed() -> Non
     results = extract_json_array(payload)
     assert len(results) == 1
     assert results[0].job_id == 1
+
+
+def test_gemini_sends_system_instruction_max_output_tokens_and_tracks_usage() -> None:
+    captured: dict = {}
+    sample = json.dumps(
+        [
+            {
+                "job_id": 11,
+                "score_total": 82,
+                "subpuntuaciones": {
+                    "encaje_tecnico": 80,
+                    "codigo_agentes": 85,
+                    "salario_vs_actual": 80,
+                    "remoto_flexibilidad": 85,
+                    "crecimiento_producto": 80,
+                },
+                "razones": ["OK"],
+                "riesgos": [],
+                "skills_que_faltan": [],
+                "veredicto": "aplicar",
+                "comparacion_actual": "Mejor que el actual.",
+            }
+        ]
+    )
+
+    class CapturingGeminiClient:
+        class models:
+            @staticmethod
+            def generate_content(model, contents, config=None):
+                captured["contents"] = contents
+                captured["config"] = config
+                usage = SimpleNamespace(prompt_token_count=1234, candidates_token_count=321)
+                return SimpleNamespace(text=sample, usage_metadata=usage)
+
+    gemini = GeminiApiProvider(api_key="fake", client=CapturingGeminiClient())
+    gemini.score_batch("user payload", system_instruction="SYS_RULES")
+    assert captured["config"]["system_instruction"] == "SYS_RULES"
+    assert captured["config"]["max_output_tokens"] == 4096
+    assert gemini.last_usage == (1234, 321)
+
+    gemini.generate_text("gen payload", system_instruction="GEN_RULES")
+    assert captured["config"]["system_instruction"] == "GEN_RULES"
+    assert captured["config"]["max_output_tokens"] == 2048
+
+
+def test_groq_sends_system_message_max_tokens_and_tracks_usage() -> None:
+    captured: dict = {}
+
+    class CapturingGroqClient:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    captured.update(kwargs)
+                    msg = SimpleNamespace(content="# Carta generada")
+                    usage = SimpleNamespace(prompt_tokens=800, completion_tokens=210)
+                    return SimpleNamespace(choices=[SimpleNamespace(message=msg)], usage=usage)
+
+    groq = GroqProvider(api_key="fake", client=CapturingGroqClient())
+    out = groq.generate_text("user payload", system_instruction="SYS_GROQ")
+    assert out == "# Carta generada"
+    assert captured["messages"][0] == {"role": "system", "content": "SYS_GROQ"}
+    assert captured["messages"][1] == {"role": "user", "content": "user payload"}
+    assert captured["max_tokens"] == 2048
+    assert groq.last_usage == (800, 210)
+
+
+def test_agy_cli_combines_system_instruction_with_user_prompt(monkeypatch) -> None:
+    captured_cmd: list[str] = []
+
+    def fake_run(cmd, **kwargs):
+        captured_cmd.extend(cmd)
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"result": "ok"}), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    provider = AgyCliProvider(agy_bin="agy")
+    provider.generate_text("USER_BODY", system_instruction="SYSTEM_GUARD")
+    prompt_arg = captured_cmd[captured_cmd.index("-p") + 1]
+    assert "SYSTEM_GUARD" in prompt_arg
+    assert "USER_BODY" in prompt_arg

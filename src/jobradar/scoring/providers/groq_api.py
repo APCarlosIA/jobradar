@@ -5,13 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 from jobradar.models import JobScoreOutput
-from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
+from jobradar.scoring.providers.base import (
+    DEFAULT_GENERATION_MAX_TOKENS,
+    DEFAULT_SCORING_MAX_TOKENS,
+    LLMProvider,
+    ProviderError,
+    QuotaExhaustedError,
+    extract_json_array,
+)
 
 
 class GroqProvider(LLMProvider):
     """Proveedor opcional basado en Groq API."""
 
     name = "groq"
+    supports_system_instruction = True
 
     def __init__(
         self,
@@ -22,6 +30,7 @@ class GroqProvider(LLMProvider):
         self.api_key = api_key
         self.model = model
         self._client = client
+        self.last_usage: tuple[int, int] = (0, 0)
 
     def _get_client(self):
         if self._client is not None:
@@ -33,14 +42,31 @@ class GroqProvider(LLMProvider):
         self._client = Groq(api_key=self.api_key)
         return self._client
 
-    def _complete(self, prompt: str) -> str:
+    def _complete(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
         client = self._get_client()
+        messages: list[dict[str, str]] = []
+        if system_instruction:
+            messages.append({"role": "system", "content": system_instruction})
+        messages.append({"role": "user", "content": prompt})
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.2,
+        }
+        if max_output_tokens is not None:
+            kwargs["max_tokens"] = max_output_tokens
         try:
-            resp = client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
-            )
+            resp = client.chat.completions.create(**kwargs)
+            usage = getattr(resp, "usage", None)
+            in_tok = int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0
+            out_tok = int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0
+            self.last_usage = (in_tok, out_tok)
             return str(resp.choices[0].message.content or "")
         except Exception as exc:  # noqa: BLE001
             msg = str(exc).lower()
@@ -48,8 +74,30 @@ class GroqProvider(LLMProvider):
                 raise QuotaExhaustedError(f"Cuota de Groq agotada: {exc}") from exc
             raise ProviderError(f"Error en Groq API: {exc}") from exc
 
-    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
-        return extract_json_array(self._complete(prompt))
+    def score_batch(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = DEFAULT_SCORING_MAX_TOKENS,
+    ) -> list[JobScoreOutput]:
+        return extract_json_array(
+            self._complete(
+                prompt,
+                system_instruction=system_instruction,
+                max_output_tokens=max_output_tokens,
+            )
+        )
 
-    def generate_text(self, prompt: str) -> str:
-        return self._complete(prompt)
+    def generate_text(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = DEFAULT_GENERATION_MAX_TOKENS,
+    ) -> str:
+        return self._complete(
+            prompt,
+            system_instruction=system_instruction,
+            max_output_tokens=max_output_tokens,
+        )

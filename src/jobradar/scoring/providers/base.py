@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import re
@@ -59,10 +60,50 @@ def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
     return valid
 
 
+DEFAULT_SCORING_MAX_TOKENS = 4096
+DEFAULT_GENERATION_MAX_TOKENS = 2048
+
+
+def _accepts_kwarg(fn: object, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return name in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
+def call_score_batch(
+    provider: LLMProvider,
+    user_prompt: str,
+    system_instruction: str | None = None,
+) -> list[JobScoreOutput]:
+    """Invoca `provider.score_batch` pasando `system_instruction` si la firma del método lo admite."""
+    if system_instruction and _accepts_kwarg(provider.score_batch, "system_instruction"):
+        return provider.score_batch(user_prompt, system_instruction=system_instruction)
+    combined = f"{system_instruction}\n\n{user_prompt}" if system_instruction else user_prompt
+    return provider.score_batch(combined)
+
+
+def call_generate_text(
+    provider: LLMProvider,
+    user_prompt: str,
+    system_instruction: str | None = None,
+) -> str:
+    """Invoca `provider.generate_text` pasando `system_instruction` si la firma del método lo admite."""
+    if system_instruction and _accepts_kwarg(provider.generate_text, "system_instruction"):
+        return provider.generate_text(user_prompt, system_instruction=system_instruction)
+    combined = f"{system_instruction}\n\n{user_prompt}" if system_instruction else user_prompt
+    return provider.generate_text(combined)
+
+
 class LLMProvider(ABC):
     """Contrato común para `AgyCliProvider`, `GeminiApiProvider` y `GroqProvider`."""
 
     name: str = "base"
+    supports_system_instruction: bool = False
+    last_usage: tuple[int, int] = (0, 0)
 
     @abstractmethod
     def score_batch(self, prompt: str) -> list[JobScoreOutput]:
