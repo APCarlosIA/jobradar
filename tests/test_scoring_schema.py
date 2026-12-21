@@ -488,3 +488,80 @@ def test_sqlite_migration_adds_token_columns_to_legacy_llm_usage(tmp_path) -> No
     assert "output_tokens" in cols
     assert row == (2, 0, 0)
     engine.dispose()
+
+
+def test_scoring_prompt_uses_configurable_rubric_without_personal_hardcodes() -> None:
+    from jobradar.profile.preferences import LocationsConfig, RubricConfig, SalaryConfig, TechnologiesConfig
+    from jobradar.scoring.prompts import build_batch_scoring_messages
+
+    prefs = Preferences(
+        seniority="Senior Backend Engineer (6 años en Go y sistemas distribuidos)",
+        target_roles=["Senior Backend Engineer", "Staff Go Engineer"],
+        locations=LocationsConfig(
+            country="Alemania",
+            allowed_cities=["Berlín", "Múnich"],
+            allow_remote_spain=False,
+            allow_remote_eu=True,
+            remote_min_preference="remote",
+        ),
+        salary=SalaryConfig(
+            current_gross_eur=75000,
+            min_target_gross_eur=90000,
+            three_year_goal_eur=120000,
+        ),
+        technologies=TechnologiesConfig(
+            want_more=["Go", "Rust", "Kafka"],
+            want_less=["PHP legacy", "WordPress"],
+        ),
+        dealbreakers=["100% presencial fuera de Berlín"],
+        rubric=RubricConfig(
+            market_region="Alemania / DACH",
+            target_seniority_range="Senior (5-8 años) en backend de alto rendimiento",
+            seniority_dealbreaker="Junior puro (<2 años) o Director sin código",
+            technical_focus_high="Arquitectura backend en Go/Rust y sistemas distribuidos",
+            technical_focus_mid="Backend mixto con microservicios y APIs estándar",
+            technical_focus_low="Mantenimiento PHP legacy o soporte sin desarrollo",
+        ),
+    )
+    summary = ProfileSummary(
+        profile_hash="h_berlin",
+        seniority=prefs.seniority,
+        current_role_company="Backend Lead en FinTech Berlin",
+        location="Berlín, Alemania",
+        skills=["Go", "PostgreSQL", "Kafka"],
+    )
+    job = Job(
+        id=99,
+        source="ashby:acme",
+        dedup_key="acme|go|berlin",
+        title="Senior Go Engineer",
+        company="Acme GmbH",
+        location="Berlin / Remote EU",
+        description="Go, Kafka, distributed systems.",
+    )
+    sys_msg, user_msg = build_batch_scoring_messages([job], summary, prefs)
+    full_prompt = f"{sys_msg}\n{user_msg}"
+
+    # No debe filtrar ninguna referencia personal hardcodeada
+    for forbidden in ("~1 año", "Power Platform", "Copilot Studio", "Valencia", "España", "low-code actual"):
+        assert forbidden.lower() not in full_prompt.lower(), f"Hardcode personal filtrado: {forbidden}"
+
+    # Debe interpolar la rúbrica configurada
+    assert "Alemania / DACH" in sys_msg
+    assert "Senior (5-8 años) en backend de alto rendimiento" in sys_msg
+    assert "Arquitectura backend en Go/Rust" in sys_msg
+    assert "Berlín, Múnich" in sys_msg
+
+
+def test_preferences_example_yaml_is_generic_and_valid() -> None:
+    from pathlib import Path
+    import yaml
+
+    example_path = Path(__file__).resolve().parents[1] / "config" / "preferences.example.yaml"
+    data = yaml.safe_load(example_path.read_text(encoding="utf-8"))
+    prefs = Preferences.model_validate(data)
+    assert prefs.rubric.market_region
+    assert prefs.locations.country
+    raw = example_path.read_text(encoding="utf-8")
+    assert "Power Platform" not in raw
+    assert "Copilot Studio" not in raw

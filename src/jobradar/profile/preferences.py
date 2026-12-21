@@ -39,10 +39,25 @@ class WeightsConfig(BaseModel):
 
 
 class LocationsConfig(BaseModel):
+    country: str = "España"
     allowed_cities: list[str] = Field(default_factory=lambda: ["Valencia"])
     allow_remote_spain: bool = True
     allow_remote_eu: bool = True
     remote_min_preference: str = "hybrid"
+
+
+class RubricConfig(BaseModel):
+    """Rúbrica personalizable para calibrar las 5 subpuntuaciones del LLM."""
+
+    market_region: str = "Europa / UE"
+    target_seniority_range: str = "acorde al seniority real del candidato y sus proyectos"
+    seniority_dealbreaker: str = "brecha de seniority insalvable (ej. 5+ años por encima, Staff o Director)"
+    technical_focus_high: str = "ingeniería real con el stack objetivo del candidato"
+    technical_focus_mid: str = "rol híbrido con parte de ingeniería y parte de integración/orquestación"
+    technical_focus_low: str = "mantenimiento repetitivo o rol ajeno al stack objetivo"
+    company_growth_high: str = "empresa de producto tecnológico propio o startup con ingeniería fuerte"
+    company_growth_mid: str = "consultoría técnica especializada con código real o cliente final tecnológico"
+    company_growth_low: str = "consultoría body-shop de alta rotación o proyecto sin recorrido técnico"
 
 
 class TechnologiesConfig(BaseModel):
@@ -70,6 +85,7 @@ class Preferences(BaseModel):
     max_age_days: int | None = 30
     ats_max_age_days: int | None = 90
     anonymize: AnonymizeConfig = Field(default_factory=AnonymizeConfig)
+    rubric: RubricConfig = Field(default_factory=RubricConfig)
 
 
 def load_preferences(profile_dir: Path | None = None) -> Preferences:
