@@ -9,11 +9,15 @@ from jobradar.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-# Columnas opcionales añadidas a `jobs` que pueden faltar en DBs SQLite antiguas
+# Columnas opcionales añadidas que pueden faltar en DBs SQLite antiguas
 _JOBS_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("posted_at", "DATETIME"),
     ("prefilter_reason", "VARCHAR(250)"),
     ("score_hash", "VARCHAR(64)"),
+)
+_LLM_USAGE_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("input_tokens", "INTEGER DEFAULT 0"),
+    ("output_tokens", "INTEGER DEFAULT 0"),
 )
 
 
@@ -59,13 +63,24 @@ def ensure_schema_migrations(engine) -> None:
     if not str(engine.url).startswith("sqlite"):
         return
     with engine.begin() as conn:
-        existing_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(jobs)")).fetchall()}
-        if not existing_cols:
-            return
-        for col_name, col_type in _JOBS_MIGRATION_COLUMNS:
-            if col_name not in existing_cols:
-                logger.info("Aplicando migración SQLite: añadiendo columna jobs.%s (%s)", col_name, col_type)
-                conn.execute(text(f"ALTER TABLE jobs ADD COLUMN {col_name} {col_type}"))
+        for table_name, migrations in (
+            ("jobs", _JOBS_MIGRATION_COLUMNS),
+            ("llm_usage", _LLM_USAGE_MIGRATION_COLUMNS),
+        ):
+            existing_cols = {
+                row[1] for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            }
+            if not existing_cols:
+                continue
+            for col_name, col_type in migrations:
+                if col_name not in existing_cols:
+                    logger.info(
+                        "Aplicando migración SQLite: añadiendo columna %s.%s (%s)",
+                        table_name,
+                        col_name,
+                        col_type,
+                    )
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
 
 
 def init_db(database_url: str | None = None) -> None:

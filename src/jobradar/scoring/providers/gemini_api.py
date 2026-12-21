@@ -6,13 +6,21 @@ import time
 from typing import Any
 
 from jobradar.models import JobScoreOutput
-from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
+from jobradar.scoring.providers.base import (
+    DEFAULT_GENERATION_MAX_TOKENS,
+    DEFAULT_SCORING_MAX_TOKENS,
+    LLMProvider,
+    ProviderError,
+    QuotaExhaustedError,
+    extract_json_array,
+)
 
 
 class GeminiApiProvider(LLMProvider):
     """Proveedor basado en Google AI Studio (`google-genai`)."""
 
     name = "gemini"
+    supports_system_instruction = True
 
     def __init__(
         self,
@@ -26,6 +34,7 @@ class GeminiApiProvider(LLMProvider):
         self.min_interval_sec = min_interval_sec
         self._last_call = 0.0
         self._client = client
+        self.last_usage: tuple[int, int] = (0, 0)
 
     def _get_client(self):
         if self._client is not None:
@@ -37,7 +46,14 @@ class GeminiApiProvider(LLMProvider):
         self._client = genai.Client(api_key=self.api_key)
         return self._client
 
-    def _call_with_backoff(self, prompt: str, json_mode: bool = False) -> str:
+    def _call_with_backoff(
+        self,
+        prompt: str,
+        json_mode: bool = False,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
         client = self._get_client()
         elapsed = time.monotonic() - self._last_call
         if elapsed < self.min_interval_sec:
@@ -52,6 +68,11 @@ class GeminiApiProvider(LLMProvider):
             if json_mode
             else {"temperature": 0.2}
         )
+        if system_instruction:
+            config["system_instruction"] = system_instruction
+        if max_output_tokens is not None:
+            config["max_output_tokens"] = max_output_tokens
+
         last_exc: Exception | None = None
         for attempt in range(3):
             try:
@@ -61,6 +82,10 @@ class GeminiApiProvider(LLMProvider):
                     contents=prompt,
                     config=config,
                 )
+                meta = getattr(resp, "usage_metadata", None)
+                in_tok = int(getattr(meta, "prompt_token_count", 0) or 0) if meta else 0
+                out_tok = int(getattr(meta, "candidates_token_count", 0) or 0) if meta else 0
+                self.last_usage = (in_tok, out_tok)
                 return str(getattr(resp, "text", "") or "")
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
@@ -73,9 +98,31 @@ class GeminiApiProvider(LLMProvider):
                 raise ProviderError(f"Error en Gemini API: {exc}") from exc
         raise ProviderError(f"Error en Gemini API: {last_exc}")
 
-    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
-        raw = self._call_with_backoff(prompt, json_mode=True)
+    def score_batch(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = DEFAULT_SCORING_MAX_TOKENS,
+    ) -> list[JobScoreOutput]:
+        raw = self._call_with_backoff(
+            prompt,
+            json_mode=True,
+            system_instruction=system_instruction,
+            max_output_tokens=max_output_tokens,
+        )
         return extract_json_array(raw)
 
-    def generate_text(self, prompt: str) -> str:
-        return self._call_with_backoff(prompt, json_mode=False)
+    def generate_text(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = DEFAULT_GENERATION_MAX_TOKENS,
+    ) -> str:
+        return self._call_with_backoff(
+            prompt,
+            json_mode=False,
+            system_instruction=system_instruction,
+            max_output_tokens=max_output_tokens,
+        )

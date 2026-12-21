@@ -24,6 +24,7 @@ class AgyCliProvider(LLMProvider):
     """
 
     name = "agy"
+    supports_system_instruction = True
 
     def __init__(
         self,
@@ -34,6 +35,12 @@ class AgyCliProvider(LLMProvider):
         self.agy_bin = agy_bin
         self.model = model
         self.timeout_sec = timeout_sec
+        self.last_usage: tuple[int, int] = (0, 0)
+
+    def _combine_prompt(self, prompt: str, system_instruction: str | None) -> str:
+        if not system_instruction:
+            return prompt
+        return f"INSTRUCCIONES DEL SISTEMA:\n{system_instruction}\n\n---\n\n{prompt}"
 
     def _run_once(self, prompt: str) -> str:
         cmd = [self.agy_bin, "--output-format", "json"]
@@ -82,9 +89,21 @@ class AgyCliProvider(LLMProvider):
             pass
         return raw_out
 
-    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
-        raw = self._run_once(prompt)
+    def score_batch(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> list[JobScoreOutput]:
+        raw = self._run_once(self._combine_prompt(prompt, system_instruction))
         return extract_json_array(raw)
 
-    def generate_text(self, prompt: str) -> str:
-        return self._run_once(prompt)
+    def generate_text(
+        self,
+        prompt: str,
+        *,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+    ) -> str:
+        return self._run_once(self._combine_prompt(prompt, system_instruction))
