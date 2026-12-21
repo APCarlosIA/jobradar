@@ -32,7 +32,7 @@ class AdzunaSource(JobSource):
             "app_id": settings.adzuna_app_id,
             "app_key": settings.adzuna_app_key,
             "results_per_page": 40,
-            "what": "AI Engineer OR LLM OR AI Agents OR Copilot Studio OR Power Platform OR Azure AI OR n8n",
+            "what_or": "llm agents copilot n8n \"ai engineer\" \"power platform\" \"azure ai\"",  # `what` es AND: la cadena con OR daba 0
             "content-type": "application/json",
         }
         if prefs.max_age_days and prefs.max_age_days > 0:

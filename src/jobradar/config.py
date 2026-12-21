@@ -1,5 +1,6 @@
 """Configuración centralizada de Job Radar (.env y rutas locales)."""
 
+from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -63,6 +64,7 @@ class Settings(BaseSettings):
     fixtures_dir: Path = BASE_DIR / "fixtures"
 
 
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Devuelve una instancia de Settings."""
+    """Devuelve la instancia única de Settings (cambios en `.env` requieren reiniciar; tests: `cache_clear()`)."""
     return Settings()

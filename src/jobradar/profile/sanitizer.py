@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(
@@ -26,6 +27,19 @@ def _replace_phone(match: re.Match[str]) -> str:
     if 9 <= len(digits) <= 15:
         return "[TELEFONO_OCULTO]"
     return match.group(0)
+
+
+_ACCENTED = "áàäâãéèëêíìïîóòöôõúùüûñç"
+
+
+def _accent_pattern(word: str) -> str:
+    """Regex que casa la palabra con o sin tildes (Pérez/Perez)."""
+    out = []
+    for ch in word:
+        base = unicodedata.normalize("NFD", ch)[0].lower()
+        variants = {base, *(a for a in _ACCENTED if unicodedata.normalize("NFD", a)[0] == base)}
+        out.append("[" + "".join(re.escape(v) for v in variants) + "]" if len(variants) > 1 else re.escape(ch))
+    return "".join(out)
 
 
 def sanitize_profile_text(
@@ -52,14 +66,17 @@ def sanitize_profile_text(
     cleaned = PHONE_RE.sub(_replace_phone, cleaned)
 
     if candidate_name.strip():
-        full_name = candidate_name.strip()
-        variants = [full_name]
-        parts = full_name.split()
+        parts = candidate_name.split()
+        # Nombre completo (espacios/saltos flexibles, con o sin tildes), "Apellido, Nombre", dos primeros
+        # tokens y cada apellido de 4+ letras suelto
+        patterns = [r"\s+".join(_accent_pattern(p) for p in parts)]
+        if len(parts) >= 2:
+            patterns.append(_accent_pattern(parts[-1]) + r",?\s+" + r"\s+".join(_accent_pattern(p) for p in parts[:-1]))
         if len(parts) >= 3:
-            variants.append(" ".join(parts[:2]))
-        for variant in sorted(variants, key=len, reverse=True):
-            pattern = re.compile(re.escape(variant), re.IGNORECASE)
-            cleaned = pattern.sub("[CANDIDATO]", cleaned)
+            patterns.append(r"\s+".join(_accent_pattern(p) for p in parts[:2]))
+        patterns += [_accent_pattern(p) for p in parts[1:] if len(p) >= 4]
+        for pat in patterns:
+            cleaned = re.sub(rf"(?<!\w){pat}(?!\w)", "[CANDIDATO]", cleaned, flags=re.IGNORECASE)
 
     cleaned = re.sub(r"(?i)fecha de nacimiento:\s*\d{2}/\d{2}/\d{4}", "[FECHA_NAC_OCULTA]", cleaned)
 

@@ -10,11 +10,12 @@ from jobradar.config import get_settings
 from jobradar.db import get_session_factory
 from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.notifications import has_alert_channel_configured, send_daily_digest
-from jobradar.profile.builder import build_profile_summary
+from jobradar.profile.builder import build_profile_summary, has_profile_text
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prefilter import run_prefilter
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.scoring.scorer import score_pending_jobs
+from jobradar.web.refresh_manager import pipeline_lock
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,16 @@ def get_scheduled_provider() -> GeminiApiProvider:
 
 def run_scheduled_refresh() -> None:
     """Ejecuta ingesta + prefiltro + scoring programado solo con GeminiApiProvider."""
+    if not pipeline_lock.acquire(blocking=False):
+        logger.info("Refresco programado omitido: ya hay un refresco o scoring en curso")
+        return
+    try:
+        _run_scheduled_refresh_locked()
+    finally:
+        pipeline_lock.release()
+
+
+def _run_scheduled_refresh_locked() -> None:
     settings = get_settings()
     factory = get_session_factory()
     with factory() as db:
@@ -34,7 +45,7 @@ def run_scheduled_refresh() -> None:
         prefs = load_preferences()
         passed, filtered = run_prefilter(db, prefs)
         logger.info("Refresco programado: %s fuentes, %s pasan prefiltro, %s filtradas", len(runs), passed, filtered)
-        if settings.gemini_api_key:
+        if settings.gemini_api_key and has_profile_text():
             provider = get_scheduled_provider()
             summary = build_profile_summary()
             scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)

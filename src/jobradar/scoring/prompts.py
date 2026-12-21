@@ -135,12 +135,3 @@ def build_batch_scoring_messages(
     )
     return system_instruction, user_prompt
 
-
-def build_batch_scoring_prompt(
-    jobs: list[Job],
-    summary: ProfileSummary,
-    prefs: Preferences,
-) -> str:
-    """Construye un prompt único (compatibilidad) combinando instrucciones y datos aislados."""
-    system_instruction, user_prompt = build_batch_scoring_messages(jobs, summary, prefs)
-    return f"{system_instruction}\n\n{user_prompt}"

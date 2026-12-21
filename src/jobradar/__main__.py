@@ -36,7 +36,7 @@ def cmd_init_db() -> int:
 def cmd_serve() -> int:
     """Arranca el servidor local exclusivamente en 127.0.0.1."""
     settings = get_settings()
-    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False)
+    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False, access_log=False)
     return 0
 
 
@@ -47,16 +47,21 @@ def cmd_launch() -> int:
     settings = get_settings()
     url = f"http://127.0.0.1:{settings.port}"
     print(f"Iniciando Job Radar en {url} ...")
+    open_url = url
+    if settings.app_auth_token.strip():
+        from jobradar.web.app import mint_login_ticket  # mismo proceso que uvicorn
+
+        open_url = f"{url}/?ticket={mint_login_ticket()}"
 
     def _open_browser() -> None:
         time.sleep(1.2)
         if sys.platform == "darwin":
-            subprocess.run(["open", url], check=False)
+            subprocess.run(["open", open_url], check=False)
         else:
-            webbrowser.open(url)
+            webbrowser.open(open_url)
 
     threading.Thread(target=_open_browser, daemon=True).start()
-    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False)
+    uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False, access_log=False)
     return 0
 
 

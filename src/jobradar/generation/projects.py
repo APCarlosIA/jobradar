@@ -220,27 +220,6 @@ def build_project_proposals_messages(
     return system_instruction, user_prompt
 
 
-def build_project_proposals_prompt(
-    summary: ProfileSummary,
-    ranked_gaps: list[dict],
-    top_jobs: list[Job],
-    count: int = 3,
-    focus_skills: list[str] | None = None,
-    custom_goal: str = "",
-    existing_titles: list[str] | None = None,
-) -> str:
-    """Construye un prompt único (compatibilidad) combinando instrucciones y datos aislados."""
-    system_instruction, user_prompt = build_project_proposals_messages(
-        summary=summary,
-        ranked_gaps=ranked_gaps,
-        top_jobs=top_jobs,
-        count=count,
-        focus_skills=focus_skills,
-        custom_goal=custom_goal,
-        existing_titles=existing_titles,
-    )
-    return f"{system_instruction}\n\n{user_prompt}"
-
 
 def parse_project_proposals(raw_text: str) -> list[ProjectProposalOutput]:
     """Extrae y valida el array JSON de propuestas de proyectos desde la respuesta del LLM."""
@@ -414,6 +393,7 @@ def complete_project_proposal(
         for job in candidates:
             if _normalized_skill_set(job.skills_missing) & gap_set:
                 job.scoring_status = "pending_score"
+                job.score_attempts = 0
                 queued += 1
         if queued:
             db.commit()

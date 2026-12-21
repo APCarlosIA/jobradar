@@ -74,11 +74,6 @@ def build_generation_messages(job: Job, summary: ProfileSummary, doc_type: str) 
     return system_instruction, user_prompt
 
 
-def build_generation_prompt(job: Job, summary: ProfileSummary, doc_type: str) -> str:
-    """Construye un prompt único (compatibilidad) combinando instrucciones y datos aislados."""
-    system_instruction, user_prompt = build_generation_messages(job, summary, doc_type)
-    return f"{system_instruction}\n\n{user_prompt}"
-
 
 def generate_document(
     db: Session,

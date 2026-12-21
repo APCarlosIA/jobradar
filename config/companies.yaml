@@ -5,17 +5,8 @@
 companies:
   # --- Greenhouse ---
   - provider: greenhouse
-    slug: bendingspoons
-    company: Bending Spoons
-  - provider: greenhouse
     slug: typeform
     company: Typeform
-  - provider: greenhouse
-    slug: factorial
-    company: Factorial
-  - provider: greenhouse
-    slug: glovo
-    company: Glovo
   - provider: greenhouse
     slug: elastic
     company: Elastic
@@ -29,12 +20,6 @@ companies:
     slug: celonis
     company: Celonis
   - provider: greenhouse
-    slug: travelperk
-    company: TravelPerk
-  - provider: greenhouse
-    slug: flywire
-    company: Flywire
-  - provider: greenhouse
     slug: n26
     company: N26
   - provider: greenhouse
@@ -43,12 +28,6 @@ companies:
   - provider: greenhouse
     slug: remotecom
     company: Remote
-  - provider: greenhouse
-    slug: deepl
-    company: DeepL
-  - provider: greenhouse
-    slug: grafana
-    company: Grafana Labs
 
   # --- Ashby ---
   - provider: ashby
@@ -75,14 +54,8 @@ companies:
 
   # --- Lever ---
   - provider: lever
-    slug: mistral
-    company: Mistral AI
-  - provider: lever
     slug: spotify
     company: Spotify
-  - provider: lever
-    slug: wallapop
-    company: Wallapop
 
   # --- SmartRecruiters ---
   - provider: smartrecruiters
@@ -96,6 +69,3 @@ companies:
   - provider: recruitee
     slug: holded
     company: Holded
-  - provider: recruitee
-    slug: preply
-    company: Preply

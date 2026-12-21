@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from jobradar.db import get_engine, get_session_factory, init_db
-from jobradar.generation.writer import VALID_DOC_TYPES, build_generation_prompt, generate_document
+from jobradar.generation.writer import VALID_DOC_TYPES, build_generation_messages, generate_document
 from jobradar.models import Job
 from jobradar.profile.builder import ProfileSummary
 from jobradar.scoring.providers.base import LLMProvider
@@ -58,7 +58,7 @@ def test_writer_prompt_does_not_truncate_projects_or_linkedin() -> None:
         sanitized_context=f"{cv_long}\n\n{linkedin_part}\n\n{projects_part}",
     )
 
-    prompt = build_generation_prompt(_sample_job(), summary, "cover_letter")
+    prompt = "\n\n".join(build_generation_messages(_sample_job(), summary, "cover_letter"))
     assert "LINKEDIN_MARKER" in prompt
     assert "PROJECTS_MARKER" in prompt
 
@@ -69,7 +69,7 @@ def test_writer_prompt_includes_gaps_reasons_risks_and_comparison() -> None:
         skills=["Python", "MCP"],
         sanitized_context="Perfil de ejemplo con Python y MCP.",
     )
-    prompt = build_generation_prompt(_sample_job(), summary, "adapted_cv")
+    prompt = "\n\n".join(build_generation_messages(_sample_job(), summary, "adapted_cv"))
     assert "Kubernetes" in prompt
     assert "vLLM" in prompt
     assert "Experiencia real en Python y MCP" in prompt

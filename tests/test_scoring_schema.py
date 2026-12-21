@@ -209,7 +209,7 @@ def test_estimated_salary_sets_eur_and_writer_tracks_usage(tmp_path) -> None:
 
 def test_scoring_prompt_interpolates_salary_cities_and_remote_preference() -> None:
     from jobradar.profile.preferences import LocationsConfig, SalaryConfig
-    from jobradar.scoring.prompts import build_batch_scoring_prompt
+    from jobradar.scoring.prompts import build_batch_scoring_messages
 
     prefs = Preferences(
         salary=SalaryConfig(current_gross_eur=28000, min_target_gross_eur=40000, three_year_goal_eur=70000),
@@ -222,7 +222,7 @@ def test_scoring_prompt_interpolates_salary_cities_and_remote_preference() -> No
         projects_text="PROJ_MARKER",
     )
     job = Job(id=1, source="remotive", dedup_key="x|y|z", title="AI Eng", company="X", description="LLM")
-    prompt = build_batch_scoring_prompt([job], summary, prefs)
+    prompt = "\n\n".join(build_batch_scoring_messages([job], summary, prefs))
     assert "28000 EUR" in prompt
     assert "Bilbao" in prompt
     assert "remote" in prompt.lower()

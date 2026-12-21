@@ -523,6 +523,11 @@ def test_optional_app_auth_token_protects_routes_except_health(tmp_path, monkeyp
         assert client.get("/", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.get("/", headers={"Authorization": "Bearer super-secret-token"}).status_code == 200
         assert client.get("/", headers={"X-Auth-Token": "super-secret-token"}).status_code == 200
+        # Navegador: ?token= una vez -> cookie HttpOnly -> acceso sin cabeceras
+        assert client.get("/?token=wrong", follow_redirects=False).status_code == 401
+        r_login = client.get("/?token=super-secret-token", follow_redirects=False)
+        assert r_login.status_code == 303 and "httponly" in r_login.headers["set-cookie"].lower()
+        assert client.get("/").status_code == 200
 
     get_engine(db_url).dispose()
     db_mod._engine = None

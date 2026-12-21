@@ -19,7 +19,7 @@ def utcnow() -> datetime:
 
 
 KANBAN_STATES = ("nueva", "interesante", "aplicada", "entrevista", "descartada")
-SCORING_STATES = ("pending_prefilter", "filtered_out", "pending_score", "scored")
+SCORING_STATES = ("pending_prefilter", "filtered_out", "pending_score", "scored", "score_failed")
 PROJECT_STATUSES = ("propuesto", "en_curso", "completado", "descartado")
 PROJECT_DIFFICULTIES = ("basico", "intermedio", "avanzado")
 
@@ -66,6 +66,7 @@ class Job(Base):
     scored_by_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     score_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    score_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     generated_docs: Mapped[list[GeneratedDoc]] = relationship(

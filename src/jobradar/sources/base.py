@@ -24,7 +24,10 @@ from pydantic import BaseModel, field_validator
 USER_AGENT = "JobRadarLocal/0.1 (+https://github.com/APCarlosIA)"
 
 BLOCKED_FETCH_DOMAINS = ("linkedin.com",)
-_ROBOTS_CACHE: dict[str, RobotFileParser | None] = {}
+# origen -> (parser o None si fail-closed, expiración monotonic); los fallos caducan pronto para no bloquear para siempre
+_ROBOTS_CACHE: dict[str, tuple[RobotFileParser | None, float]] = {}
+_ROBOTS_TTL_OK_SEC = 24 * 3600.0
+_ROBOTS_TTL_FAIL_SEC = 600.0
 
 _EU_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$")
 _US_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$")
@@ -91,6 +94,18 @@ def is_safe_external_url(url: str) -> bool:
         # En entornos sin DNS (p. ej. tests offline), permitimos hostnames públicos sintéticos
         pass
     return True
+
+
+def response_peer_is_public(resp: Any) -> bool:
+    """Comprueba la IP real a la que conectó httpx (cierra el TOCTOU de DNS entre validar y conectar)."""
+    stream = (getattr(resp, "extensions", None) or {}).get("network_stream")
+    addr = stream.get_extra_info("server_addr") if stream is not None else None
+    if not addr:
+        return True  # sin dato (p. ej. doble de test): no se puede comprobar
+    try:
+        return _is_public_ip(ipaddress.ip_address(addr[0]))
+    except ValueError:
+        return False
 
 
 def parse_salary(value: Any) -> int | None:
@@ -349,23 +364,20 @@ def is_allowed_by_robots(url: str, user_agent: str = USER_AGENT) -> bool:
         return False
     parsed = urlparse(url)
     origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
-    if origin not in _ROBOTS_CACHE:
+    entry = _ROBOTS_CACHE.get(origin)
+    if entry is None or time.monotonic() >= entry[1]:
         rp = RobotFileParser()
-        robots_url = f"{origin}/robots.txt"
+        rules: RobotFileParser | None = None  # 401/403/429/5xx/error de red -> fail-closed
         try:
-            resp = httpx.get(robots_url, headers={"User-Agent": user_agent}, timeout=5.0)
-            if resp.status_code == 200:
-                rp.parse(resp.text.splitlines())
-                _ROBOTS_CACHE[origin] = rp
-            elif resp.status_code == 404:
-                rp.parse([])
-                _ROBOTS_CACHE[origin] = rp
-            else:
-                # 401/403/429/5xx/999 -> fail-closed
-                _ROBOTS_CACHE[origin] = None
+            resp = httpx.get(f"{origin}/robots.txt", headers={"User-Agent": user_agent}, timeout=5.0)
+            if resp.status_code in (200, 404):
+                rp.parse(resp.text.splitlines() if resp.status_code == 200 else [])
+                rules = rp
         except httpx.HTTPError:
-            _ROBOTS_CACHE[origin] = None
-    cached = _ROBOTS_CACHE[origin]
+            pass
+        ttl = _ROBOTS_TTL_OK_SEC if rules is not None else _ROBOTS_TTL_FAIL_SEC
+        entry = _ROBOTS_CACHE[origin] = (rules, time.monotonic() + ttl)
+    cached = entry[0]
     if cached is None:
         return False
     return cached.can_fetch(user_agent, url)

@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.generation.projects import (
-    build_project_proposals_prompt,
+    build_project_proposals_messages,
     generate_project_proposals,
     get_top_jobs_and_gaps,
     parse_project_proposals,
@@ -131,14 +131,16 @@ def test_build_prompt_includes_profile_gaps_focus_and_existing_titles(tmp_path) 
         db.commit()
         top_jobs, ranked_gaps = get_top_jobs_and_gaps(db)
 
-    prompt = build_project_proposals_prompt(
-        summary=_sample_summary(),
-        ranked_gaps=ranked_gaps,
-        top_jobs=top_jobs,
-        count=3,
-        focus_skills=["vLLM"],
-        custom_goal="Proyecto de fin de semana sin coste de API",
-        existing_titles=["Proyecto Antiguo Ya Hecho"],
+    prompt = "\n\n".join(
+        build_project_proposals_messages(
+            summary=_sample_summary(),
+            ranked_gaps=ranked_gaps,
+            top_jobs=top_jobs,
+            count=3,
+            focus_skills=["vLLM"],
+            custom_goal="Proyecto de fin de semana sin coste de API",
+            existing_titles=["Proyecto Antiguo Ya Hecho"],
+        )
     )
 
     assert "Servidor MCP con Groq" in prompt

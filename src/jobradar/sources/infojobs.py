@@ -43,6 +43,7 @@ class InfoJobsSource(JobSource):
     )
 
     def __init__(self) -> None:
+        self.last_errors: list[str] = []
         self._limiter = RateLimiter(0.4)
 
     def fetch(self) -> list[RawJob]:
@@ -61,11 +62,19 @@ class InfoJobsSource(JobSource):
 
         seen: set[str] = set()
         jobs: list[RawJob] = []
+        self.last_errors = []
+        last_exc: httpx.HTTPError | None = None
 
         for params in self.QUERIES:
             self._limiter.wait()
-            resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=15.0)
-            resp.raise_for_status()
+            try:
+                resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=15.0)
+                resp.raise_for_status()
+            except httpx.HTTPError as exc:
+                # Una consulta fallida no descarta los resultados de las demás
+                last_exc = exc
+                self.last_errors.append(f"infojobs:{params.get('q')} ({type(exc).__name__})")
+                continue
             payload = resp.json()
             offers = payload.get("offers", []) if isinstance(payload, dict) else []
 
@@ -119,4 +128,6 @@ class InfoJobsSource(JobSource):
                     )
                 )
 
+        if not jobs and last_exc is not None:
+            raise last_exc
         return jobs
