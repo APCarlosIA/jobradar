@@ -1,24 +1,24 @@
 # Plantilla pública de preferencias (copia a profile/preferences.yaml y personaliza)
-seniority: "Junior (~1 año de experiencia, Graduado en Ingeniería Informática)"
+seniority: "Mid Software / AI Engineer (2-4 años de experiencia)"
 target_roles:
+  - Software Engineer
+  - Backend Engineer
   - AI Engineer
   - Applied AI Engineer
-  - LLM Engineer
-  - AI Agents Engineer
-  - AI Consultant
-  - Power Platform & Copilot Studio Agents
 
 locations:
+  country: "España"
   allowed_cities:
-    - Valencia
+    - Madrid
+    - Barcelona
   allow_remote_spain: true
   allow_remote_eu: true
   remote_min_preference: hybrid  # remote | hybrid | onsite
 
 salary:
-  current_gross_eur: 20000
-  min_target_gross_eur: 30000
-  three_year_goal_eur: 55000
+  current_gross_eur: 30000
+  min_target_gross_eur: 40000
+  three_year_goal_eur: 65000
 
 weights:
   encaje_tecnico: 20
@@ -30,29 +30,20 @@ weights:
 technologies:
   want_more:
     - Python
-    - AI Agents
-    - MCP
-    - RAG
     - FastAPI
-    - Fine-tuning
-    - LLM Inference
-    - vLLM
-    - n8n
+    - TypeScript
+    - AI Agents
+    - RAG
+    - Docker
   want_less:
-    - Pure low-code maintenance
+    - Legacy maintenance
     - Manual QA
 
-favorite_companies:
-  - Bending Spoons
-  - Typeform
-  - Factorial
-  - Glovo
-
+favorite_companies: []
 blacklist_companies: []
 
 dealbreakers:
   - body-shop
-  - 100% presencial fuera de Valencia
   - unpaid internship
 
 max_age_days: 30
@@ -60,5 +51,16 @@ max_age_days: 30
 anonymize:
   enabled: true
   candidate_name: "Tu Nombre Completo"
-  keep_city: "Valencia, España"
-  keep_current_role: "AI Engineer junior en Empresa Actual"
+  keep_city: "Tu Ciudad, Tu País"
+  keep_current_role: "Software Engineer en Empresa Actual"
+
+rubric:
+  market_region: "Europa / UE"
+  target_seniority_range: "acorde al seniority real del candidato y sus proyectos"
+  seniority_dealbreaker: "brecha de seniority insalvable (ej. 5+ años por encima, Staff o Director)"
+  technical_focus_high: "ingeniería real con el stack objetivo del candidato"
+  technical_focus_mid: "rol híbrido con parte de ingeniería y parte de integración/orquestación"
+  technical_focus_low: "mantenimiento repetitivo o rol ajeno al stack objetivo"
+  company_growth_high: "empresa de producto tecnológico propio o startup con ingeniería fuerte"
+  company_growth_mid: "consultoría técnica especializada con código real o cliente final tecnológico"
+  company_growth_low: "consultoría body-shop de alta rotación o proyecto sin recorrido técnico"
