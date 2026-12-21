@@ -117,7 +117,7 @@ Si no hay API keys o se agota la cuota, las ofertas permanecen en estado `pendin
 
 ## Privacidad, datos enviados y términos de uso
 
-- **Servidor estrictamente local:** escucha solo en `127.0.0.1` (y en Docker se publica solo en `127.0.0.1:8000`). Incluye protección anti-CSRF por validación de `Origin`/`Referer`/`Sec-Fetch-Site` y cabeceras de seguridad HTTP. `.env`, `profile/`, `inbox/` y `*.db` están en `.gitignore` y `.dockerignore`.
+- **Servidor estrictamente local:** escucha solo en `127.0.0.1` (y en Docker se publica solo en `127.0.0.1:8000`). Incluye protección anti-CSRF por validación de `Origin`/`Referer`/`Sec-Fetch-Site`, `Content-Security-Policy` estricta (sin `'unsafe-inline'` ni `'unsafe-eval'`), `Permissions-Policy` y assets estáticos servidos 100 % en local (`src/jobradar/web/static/`). `.env`, `profile/`, `inbox/` y `*.db` están en `.gitignore` y `.dockerignore`.
 - **Anonimización antes de enviar al modelo (`sanitizer.py`):** oculta por defecto nombre completo (con variantes con/sin tildes), email, teléfono, DNI/NIE, fecha de nacimiento, dirección exacta y URL personal de LinkedIn. Conserva ciudad/provincia, puesto y empresa actual y enlaces a tus repositorios de GitHub.
 - **Datos enviados a Gemini (`GeminiApiProvider`):** se envía el resumen anonimizado de tu perfil junto con el título, empresa, ubicación y descripción de las ofertas a evaluar (o para generar carta/CV). En el Espacio Económico Europeo (EEE), Google aplica condiciones de tratamiento equivalentes a servicios de pago incluso en el nivel gratuito de la API de Gemini; **verifica siempre los términos vigentes de Google AI Studio** antes de enviar información sensible.
 - **Riesgo de ToS con `agy` (`AgyCliProvider`):** usar tu suscripción de Google vía CLI está pensado exclusivamente para uso interactivo/manual puntual. Automatizarlo en cron o con bucles podría infringir los términos de servicio de tu cuenta de Google; por diseño, Job Radar bloquea `AgyCliProvider` en cualquier tarea programada.
@@ -141,12 +141,30 @@ Job Radar **no scrapea LinkedIn** (ni siquiera en la entrada manual por URL, don
 
 ## Limitaciones conocidas
 
-- **Dependencia de CDN en la UI:** `base.html` carga Tailwind CSS y HTMX desde CDN externos; para uso 100 % sin conexión queda pendiente empaquetar los assets en `src/jobradar/web/static/`.
 - **Salarios estimados:** muchas ofertas públicas no incluyen banda salarial; en esos casos el LLM estima un rango marcado como `(Estimado)`, lo que introduce incertidumbre en el subscore salarial.
 - **Refresco síncrono:** `POST /actions/refresh` consulta las fuentes secuencialmente en la misma petición HTTP (puede tardar 20–60 s dependiendo de las APIs externas).
 - **Descripciones cortas en algunas fuentes:** conectores como SmartRecruiters o alertas de email devuelven resúmenes breves en el listado sin descargar la descripción completa.
 
 El resto de mejoras planificadas está documentado en [`docs/backlog.md`](docs/backlog.md).
+
+---
+
+## Assets frontend offline (Tailwind CSS y HTMX)
+
+La UI funciona **100 % sin conexión** y sin recursos de terceros:
+
+- **Tailwind CSS (`src/jobradar/web/static/tailwind.css`):** compilado con Tailwind Standalone CLI `v3.4.17` (sin Node en el repo ni en Docker). Para regenerarlo tras añadir clases en las plantillas:
+  ```bash
+  # Descargar binario oficial para tu arquitectura y verificar SHA-256 contra sha256sums.txt de la release v3.4.17
+  # macOS arm64 SHA-256: a1d0c7985759accca0bf12e51ac1dcbf0f6cf2fffb62e6e0f62d091c477a10a3
+  tailwindcss -c tailwind.config.js -i src/jobradar/web/static/input.css -o src/jobradar/web/static/tailwind.css --minify
+  ```
+- **HTMX (`src/jobradar/web/static/htmx.min.js`):** vendorizado en versión `2.0.4` (`SHA-256: e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Para actualizarlo:
+  ```bash
+  curl -fsSL -o src/jobradar/web/static/htmx.min.js https://unpkg.com/htmx.org@<VERSION>/dist/htmx.min.js
+  shasum -a 256 src/jobradar/web/static/htmx.min.js
+  ```
+  *(Actualiza el hash y la versión en esta sección tras verificarlo.)*
 
 ---
 
