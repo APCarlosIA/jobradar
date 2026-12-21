@@ -12,7 +12,7 @@ ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SEMVER_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
 YEAR_SEQUENCE_RE = re.compile(r"^(?:(?:19|20)\d{2}[\s./-]+){1,4}(?:19|20)\d{2}$")
 LINKEDIN_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[^\s)>\]]+", re.IGNORECASE)
-DNI_NIE_RE = re.compile(r"\b(?:[XYZ]\d{7}[A-Z]|\d{8}[A-Z])\b")
+DNI_NIE_RE = re.compile(r"\b(?:[XYZ][\s-]?\d{7}[\s-]?[A-Z]|\d{8}[\s-]?[A-Z])\b", re.IGNORECASE)
 ADDRESS_LINE_RE = re.compile(
     r"(?im)^.*?(?:\b(?:calle|avda\.?|avenida|plaza|paseo)\b|(?:^|[\s:])c/\s*(?!c\+\+|c#)[a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,}).*?(?:\d{1,5}).*$"
 )

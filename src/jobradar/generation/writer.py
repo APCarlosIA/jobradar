@@ -49,6 +49,12 @@ def build_generation_messages(job: Job, summary: ProfileSummary, doc_type: str) 
     )
 
     untrusted_job_block = wrap_untrusted_job_data(
+        f"ANÁLISIS PREVIO DE ENCAJE Y GAPS PARA ESTA OFERTA:\n"
+        f"- Comparación vs puesto actual: {comp_text}\n"
+        f"- Fortalezas / razones: {reasons_text}\n"
+        f"- Riesgos detectados: {risks_text}\n"
+        f"- Skills que faltan (gaps): {gaps_text}\n\n"
+        f"OFERTA OBJETIVO:\n"
         f"- Puesto: {job.title}\n"
         f"- Empresa: {job.company}\n"
         f"- Ubicación: {job.location} ({job.remote_type})\n"
@@ -63,12 +69,7 @@ def build_generation_messages(job: Job, summary: ProfileSummary, doc_type: str) 
         f"- Skills: {', '.join(summary.skills)}\n"
         f"- Proyectos / GitHub: {', '.join(summary.github_links) or 'N/A'}\n"
         f"- Contexto completo por secciones:\n{profile_block}\n\n"
-        f"ANÁLISIS PREVIO DE ENCAJE Y GAPS PARA ESTA OFERTA:\n"
-        f"- Comparación vs puesto actual: {comp_text}\n"
-        f"- Fortalezas / razones: {reasons_text}\n"
-        f"- Riesgos detectados: {risks_text}\n"
-        f"- Skills que faltan (gaps): {gaps_text}\n\n"
-        f"OFERTA OBJETIVO:\n{untrusted_job_block}"
+        f"{untrusted_job_block}"
     )
     return system_instruction, user_prompt
 

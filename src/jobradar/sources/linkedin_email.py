@@ -102,6 +102,13 @@ def parse_linkedin_eml(raw_bytes: bytes) -> list[RawJob]:
     return parse_linkedin_html(html, posted_at=posted_at)
 
 
+def _open_imap_ssl(host: str, port: int, timeout: float = 15.0):
+    try:
+        return imaplib.IMAP4_SSL(host, port, timeout=timeout)
+    except TypeError:
+        return imaplib.IMAP4_SSL(host, port)
+
+
 class LinkedInEmailSource(JobSource):
     """Lee alertas de LinkedIn desde `inbox/` (.eml/.html) y opcionalmente IMAP."""
 
@@ -131,7 +138,7 @@ class LinkedInEmailSource(JobSource):
 
     def _fetch_imap(self, settings) -> list[RawJob]:
         collected: list[RawJob] = []
-        with imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port) as client:
+        with _open_imap_ssl(settings.imap_host, settings.imap_port) as client:
             client.login(settings.imap_user, settings.imap_password)
             client.select(settings.imap_folder, readonly=True)
             status, data = client.uid("search", None, '(FROM "jobalerts-noreply@linkedin.com")')
@@ -162,7 +169,7 @@ class LinkedInEmailSource(JobSource):
         uids_to_move = list(self._pending_imap_ids)
         self._pending_imap_ids = []
         try:
-            with imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port) as client:
+            with _open_imap_ssl(settings.imap_host, settings.imap_port) as client:
                 client.login(settings.imap_user, settings.imap_password)
                 client.create(IMAP_PROCESSED_FOLDER)
                 client.select(settings.imap_folder, readonly=False)

@@ -38,13 +38,19 @@ async def lifespan(app: FastAPI):
             scheduler.shutdown(wait=False)
 
 
-def _is_local_origin(origin_or_ref: str) -> bool:
+def _is_local_origin(origin_or_ref: str, expected_netloc: str | None = None) -> bool:
     parsed = urlparse(origin_or_ref.strip())
-    return parsed.scheme in {"http", "https"} and (parsed.hostname or "").lower() in {
-        "127.0.0.1",
-        "localhost",
-        "::1",
-    }
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").lower()
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return False
+    if expected_netloc:
+        exp_parsed = urlparse(f"http://{expected_netloc}")
+        exp_host = (exp_parsed.hostname or "").lower()
+        if exp_host in {"127.0.0.1", "localhost", "::1"} and parsed.port != exp_parsed.port:
+            return False
+    return True
 
 
 def create_app() -> FastAPI:
@@ -71,11 +77,12 @@ def create_app() -> FastAPI:
             origin = request.headers.get("origin")
             referer = request.headers.get("referer")
             sec_fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
-            if sec_fetch_site and sec_fetch_site not in {"same-origin", "same-site", "none"}:
+            req_netloc = request.url.netloc
+            if sec_fetch_site and sec_fetch_site not in {"same-origin", "none"}:
                 return PlainTextResponse("Cross-site request blocked", status_code=403)
-            if origin and not _is_local_origin(origin):
+            if origin and not _is_local_origin(origin, req_netloc):
                 return PlainTextResponse("Invalid Origin", status_code=403)
-            if not origin and referer and not _is_local_origin(referer):
+            if not origin and referer and not _is_local_origin(referer, req_netloc):
                 return PlainTextResponse("Invalid Referer", status_code=403)
             req_host = (request.url.hostname or "").lower()
             if not origin and not referer and not sec_fetch_site and req_host != "testserver":
