@@ -301,3 +301,67 @@ def generate_project_proposals(
     for proposal in created:
         db.refresh(proposal)
     return created
+
+
+def _normalized_skill_set(skills: list[str]) -> set[str]:
+    return {normalize_skill_name(s).lower() for s in skills if normalize_skill_name(s)}
+
+
+def count_matching_jobs_for_gaps(jobs: list[Job], target_gaps: list[str]) -> int:
+    """Cuenta cuántas ofertas activas tienen al menos un gap cubierto por `target_gaps`."""
+    gap_set = _normalized_skill_set(target_gaps)
+    if not gap_set:
+        return 0
+    return sum(1 for j in jobs if _normalized_skill_set(j.skills_missing) & gap_set)
+
+
+def complete_project_proposal(
+    db: Session,
+    proposal: ProjectProposal,
+    profile_dir=None,
+) -> int:
+    """Inyecta el proyecto completado en `projects.md`, reconstruye perfil y encola ofertas afectadas."""
+    from pathlib import Path
+    from jobradar.config import get_settings
+    from jobradar.profile.builder import build_profile_summary
+
+    pdir = Path(profile_dir) if profile_dir is not None else get_settings().profile_dir
+    pdir.mkdir(parents=True, exist_ok=True)
+    projects_path = pdir / "projects.md"
+    existing_md = projects_path.read_text(encoding="utf-8", errors="replace") if projects_path.exists() else ""
+
+    marker = f"<!-- jobradar:project:{proposal.id} -->"
+    if marker not in existing_md:
+        stack_txt = ", ".join(proposal.tech_stack) or "N/A"
+        gaps_txt = ", ".join(proposal.target_gaps) or "N/A"
+        block = (
+            f"\n\n{marker}\n"
+            f"### {proposal.title}\n"
+            f"- **Stack:** {stack_txt}\n"
+            f"- **Gaps cubiertos:** {gaps_txt}\n"
+            f"- **Resumen:** {proposal.summary}\n"
+        )
+        if proposal.portfolio_pitch:
+            block += f"- **Impacto / CV:** {proposal.portfolio_pitch}\n"
+        projects_path.write_text(existing_md.rstrip() + block, encoding="utf-8")
+
+    build_profile_summary(pdir)
+
+    gap_set = _normalized_skill_set(proposal.target_gaps)
+    queued = 0
+    if gap_set:
+        candidates = db.scalars(
+            select(Job).where(
+                Job.scoring_status == "scored",
+                Job.kanban_status != "descartada",
+                Job.skills_missing_json.is_not(None),
+            )
+        ).all()
+        for job in candidates:
+            if _normalized_skill_set(job.skills_missing) & gap_set:
+                job.scoring_status = "pending_score"
+                queued += 1
+        if queued:
+            db.commit()
+
+    return queued
