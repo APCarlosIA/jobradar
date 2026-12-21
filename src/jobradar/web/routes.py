@@ -830,12 +830,26 @@ async def profile_save(
                 error="El archivo de CV supera el límite máximo de 5 MB.",
             )
             return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
-        if cv_upload_ext == ".pdf" and not cv_upload_bytes.startswith(b"%PDF-"):
-            ctx = _build_profile_view_context(
-                prefs=updated_prefs,
-                error="El archivo .pdf no tiene una cabecera PDF válida (%PDF-).",
-            )
-            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+        if cv_upload_ext == ".pdf":
+            if not cv_upload_bytes.startswith(b"%PDF-"):
+                ctx = _build_profile_view_context(
+                    prefs=updated_prefs,
+                    error="El archivo .pdf no tiene una cabecera PDF válida (%PDF-).",
+                )
+                return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+            import io
+            from pypdf import PdfReader
+
+            try:
+                reader = PdfReader(io.BytesIO(cv_upload_bytes))
+                if len(reader.pages) > 30:
+                    raise ValueError("El PDF supera el máximo de 30 páginas.")
+            except Exception as exc:  # noqa: BLE001
+                ctx = _build_profile_view_context(
+                    prefs=updated_prefs,
+                    error=f"El archivo .pdf está dañado o no es legible ({exc}).",
+                )
+                return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
     pdir.mkdir(parents=True, exist_ok=True)
     save_preferences(updated_prefs, pdir)

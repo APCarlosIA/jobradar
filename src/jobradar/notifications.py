@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from jobradar.config import get_settings
 from jobradar.models import Job
+from jobradar.sources.base import sanitize_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +129,7 @@ def send_daily_digest(db: Session, *, dry_run: bool = False) -> dict[str, Any]:
         try:
             telegram_sent = send_telegram_message(tg_token, tg_chat, message)
         except httpx.HTTPError as exc:
-            logger.warning("Error enviando alerta Telegram: %s", exc)
+            logger.warning("Error enviando alerta Telegram: %s", sanitize_error_message(exc))
 
     if settings.desktop_notifications_enabled:
         summary_line = ", ".join(f"{j.company} ({j.score_total:.0f})" for j in jobs if j.score_total is not None)

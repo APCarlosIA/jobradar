@@ -345,8 +345,8 @@ class ATSSource(JobSource):
         size_bytes = len(raw_bytes) if isinstance(raw_bytes, (bytes, bytearray)) else len(raw_text.encode("utf-8"))
         if size_bytes > self.MAX_PERSONIO_XML_BYTES:
             raise ValueError(f"XML de Personio excede el límite permitido ({size_bytes} bytes)")
-        head_lower = raw_text[:4096].lower()
-        if "<!doctype" in head_lower or "<!entity" in head_lower:
+        lower_xml = raw_text.lower()
+        if "<!doctype" in lower_xml or "<!entity" in lower_xml:
             raise ValueError("XML de Personio rechazado por contener DOCTYPE/ENTITY")
         root = ET.fromstring(raw_text)
         out: list[RawJob] = []

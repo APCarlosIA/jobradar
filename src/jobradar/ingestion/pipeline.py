@@ -15,7 +15,7 @@ from jobradar.models import SourceRun
 from jobradar.sources.adzuna import AdzunaSource
 from jobradar.sources.arbeitnow import ArbeitnowSource
 from jobradar.sources.ats import ATSSource
-from jobradar.sources.base import JobSource
+from jobradar.sources.base import JobSource, sanitize_error_message
 from jobradar.sources.hackernews import HackerNewsHiringSource
 from jobradar.sources.himalayas import HimalayasSource
 from jobradar.sources.infojobs import InfoJobsSource
@@ -99,9 +99,10 @@ def run_ingestion(
                     on_ingested()
             except Exception as exc:  # noqa: BLE001 - aislamiento explícito por fuente
                 db.rollback()
+                safe_err = sanitize_error_message(exc)
                 run.status = "error"
-                run.error_message = f"{type(exc).__name__}: {exc}"
-                logger.warning("Error ejecutando fuente '%s': %s", src.name, exc)
+                run.error_message = safe_err
+                logger.warning("Error ejecutando fuente '%s': %s", src.name, safe_err)
             finally:
                 run.finished_at = datetime.now(UTC)
                 db.add(run)

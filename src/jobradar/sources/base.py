@@ -44,8 +44,31 @@ def is_blocked_domain(url: str) -> bool:
     return any(host == d or host.endswith(f".{d}") for d in BLOCKED_FETCH_DOMAINS)
 
 
+_SECRET_URL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(/bot)[^/\s]+(/)", re.IGNORECASE), r"\1[REDACTED]\2"),
+    (re.compile(r"([?&](?:app_key|api_key|apikey|token|secret|password|key)=)[^&\s'\"]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"(jooble\.org/api/)[^/\s'\"]+", re.IGNORECASE), r"\1[REDACTED]"),
+)
+
+
+def sanitize_error_message(exc: Exception) -> str:
+    """Devuelve un resumen seguro de error sin exponer tokens ni API keys en URLs."""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        return f"{type(exc).__name__}: HTTP {exc.response.status_code}"
+    msg = f"{type(exc).__name__}: {exc}"
+    for pattern, repl in _SECRET_URL_PATTERNS:
+        msg = pattern.sub(repl, msg)
+    return msg
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped.is_global
+    return ip.is_global
+
+
 def is_safe_external_url(url: str) -> bool:
-    """Valida que la URL sea http/https y no apunte a localhost ni redes privadas (anti-SSRF/XSS)."""
+    """Valida que la URL sea http/https y apunte solo a IPs globales públicas (anti-SSRF/XSS)."""
     parsed = urlparse((url or "").strip())
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         return False
@@ -54,7 +77,7 @@ def is_safe_external_url(url: str) -> bool:
         return False
     try:
         ip = ipaddress.ip_address(host)
-        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
+        return _is_public_ip(ip)
     except ValueError:
         pass
     try:
@@ -62,7 +85,7 @@ def is_safe_external_url(url: str) -> bool:
         for info in infos:
             addr = info[4][0]
             ip = ipaddress.ip_address(addr)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if not _is_public_ip(ip):
                 return False
     except OSError:
         # En entornos sin DNS (p. ej. tests offline), permitimos hostnames públicos sintéticos
