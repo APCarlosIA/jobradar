@@ -332,13 +332,23 @@ class ATSSource(JobSource):
             )
         return out
 
+    MAX_PERSONIO_XML_BYTES = 5 * 1024 * 1024
+
     def _fetch_personio(
         self, slug: str, company: str, client: httpx.Client | None = None
     ) -> list[RawJob]:
         url = f"https://{slug}.jobs.personio.de/xml"
         resp = self._http_get(url, client)
         resp.raise_for_status()
-        root = ET.fromstring(resp.text)
+        raw_bytes = getattr(resp, "content", None)
+        raw_text = resp.text or ""
+        size_bytes = len(raw_bytes) if isinstance(raw_bytes, (bytes, bytearray)) else len(raw_text.encode("utf-8"))
+        if size_bytes > self.MAX_PERSONIO_XML_BYTES:
+            raise ValueError(f"XML de Personio excede el límite permitido ({size_bytes} bytes)")
+        head_lower = raw_text[:4096].lower()
+        if "<!doctype" in head_lower or "<!entity" in head_lower:
+            raise ValueError("XML de Personio rechazado por contener DOCTYPE/ENTITY")
+        root = ET.fromstring(raw_text)
         out: list[RawJob] = []
         for pos in root.findall(".//position"):
             title = (pos.findtext("name") or "").strip()

@@ -565,3 +565,82 @@ def test_preferences_example_yaml_is_generic_and_valid() -> None:
     raw = example_path.read_text(encoding="utf-8")
     assert "Power Platform" not in raw
     assert "Copilot Studio" not in raw
+
+
+def test_prune_filtered_descriptions_only_clears_old_unprotected_filtered_jobs(tmp_path) -> None:
+    from datetime import datetime, timedelta, UTC
+    from jobradar.db import prune_filtered_descriptions
+
+    db_url = f"sqlite:///{tmp_path / 'prune.db'}"
+    init_db(db_url)
+    factory = get_session_factory(db_url)
+    now = datetime.now(UTC)
+    old_dt = now - timedelta(days=20)
+    recent_dt = now - timedelta(days=3)
+
+    with factory() as db:
+        db.add_all(
+            [
+                Job(
+                    source="remotive",
+                    dedup_key="old|filtered|nueva",
+                    canonical_url="https://example.com/1",
+                    title="Old Filtered",
+                    company="A",
+                    description="X" * 5000,
+                    scoring_status="filtered_out",
+                    kanban_status="nueva",
+                    fetched_at=old_dt,
+                ),
+                Job(
+                    source="remotive",
+                    dedup_key="old|filtered|saved",
+                    canonical_url="https://example.com/2",
+                    title="Old Filtered But Saved",
+                    company="B",
+                    description="KEEP_SAVED",
+                    scoring_status="filtered_out",
+                    kanban_status="interesante",
+                    fetched_at=old_dt,
+                ),
+                Job(
+                    source="remotive",
+                    dedup_key="recent|filtered|nueva",
+                    canonical_url="https://example.com/3",
+                    title="Recent Filtered",
+                    company="C",
+                    description="KEEP_RECENT",
+                    scoring_status="filtered_out",
+                    kanban_status="nueva",
+                    fetched_at=recent_dt,
+                ),
+                Job(
+                    source="remotive",
+                    dedup_key="old|scored|nueva",
+                    canonical_url="https://example.com/4",
+                    title="Old Scored",
+                    company="D",
+                    description="KEEP_SCORED",
+                    scoring_status="scored",
+                    kanban_status="nueva",
+                    fetched_at=old_dt,
+                ),
+            ]
+        )
+        db.commit()
+
+        pruned = prune_filtered_descriptions(db, older_than_days=14)
+        assert pruned == 1
+
+        j1 = db.query(Job).filter_by(dedup_key="old|filtered|nueva").one()
+        j2 = db.query(Job).filter_by(dedup_key="old|filtered|saved").one()
+        j3 = db.query(Job).filter_by(dedup_key="recent|filtered|nueva").one()
+        j4 = db.query(Job).filter_by(dedup_key="old|scored|nueva").one()
+
+        assert j1.description == ""
+        assert j1.canonical_url == "https://example.com/1"
+        assert j2.description == "KEEP_SAVED"
+        assert j3.description == "KEEP_RECENT"
+        assert j4.description == "KEEP_SCORED"
+
+    get_engine(db_url).dispose()

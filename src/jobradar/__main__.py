@@ -13,7 +13,13 @@ import webbrowser
 import uvicorn
 
 from jobradar.config import BASE_DIR, get_settings
-from jobradar.db import get_session_factory, init_db
+from jobradar.db import (
+    get_engine,
+    get_session_factory,
+    init_db,
+    prune_filtered_descriptions,
+    vacuum_sqlite,
+)
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 
 
@@ -61,6 +67,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("init-db", help="Inicializa SQLite y carga datos de ejemplo si está vacía")
     sub.add_parser("serve", help="Inicia la web local en 127.0.0.1:8000")
 
+    prune_parser = sub.add_parser(
+        "db-prune",
+        help="Vacía descripciones de ofertas filtered_out antiguas y compacta SQLite con VACUUM",
+    )
+    prune_parser.add_argument("--days", type=int, default=14, help="Antigüedad mínima en días (por defecto 14)")
+    prune_parser.add_argument("--no-vacuum", action="store_true", help="Omitir VACUUM tras limpiar")
+
     profile_parser = sub.add_parser("profile", help="Gestión del perfil del candidato")
     profile_sub = profile_parser.add_subparsers(dest="profile_action", required=True)
     profile_sub.add_parser("build", help="Genera profile/profile_summary.json")
@@ -70,6 +83,15 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_init_db()
     if args.command == "serve":
         return cmd_serve()
+    if args.command == "db-prune":
+        init_db()
+        factory = get_session_factory()
+        with factory() as db:
+            pruned = prune_filtered_descriptions(db, older_than_days=args.days)
+        if not args.no_vacuum:
+            vacuum_sqlite(get_engine())
+        print(f"Descripciones purgadas: {pruned} (VACUUM={'no' if args.no_vacuum else 'ok'})")
+        return 0
     if args.command == "profile" and args.profile_action == "build":
         from jobradar.profile.builder import build_profile_summary
 
