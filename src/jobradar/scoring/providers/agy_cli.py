@@ -43,13 +43,14 @@ class AgyCliProvider(LLMProvider):
         return f"INSTRUCCIONES DEL SISTEMA:\n{system_instruction}\n\n---\n\n{prompt}"
 
     def _run_once(self, prompt: str) -> str:
-        cmd = [self.agy_bin, "--output-format", "json"]
+        cmd = [self.agy_bin, "--output-format", "json", "--disable-slash-commands"]
         if self.model:
             cmd.extend(["--model", self.model])
-        cmd.extend(["-p", prompt])
+        cmd.append("-p")
         try:
             proc = subprocess.run(
                 cmd,
+                input=prompt,
                 text=True,
                 capture_output=True,
                 timeout=self.timeout_sec,

@@ -21,6 +21,7 @@ from jobradar.scoring.scorer import score_pending_jobs
 
 def test_agy_cli_provider_parses_json_and_uses_exact_command(monkeypatch) -> None:
     captured_cmd: list[str] = []
+    captured_kwargs: dict = {}
     payload = [
         {
             "job_id": 1,
@@ -42,6 +43,7 @@ def test_agy_cli_provider_parses_json_and_uses_exact_command(monkeypatch) -> Non
 
     def fake_run(cmd, **kwargs):
         captured_cmd.extend(cmd)
+        captured_kwargs.update(kwargs)
         # Simula envoltorio JSON de agy CLI con campo `result` o array directo
         return SimpleNamespace(returncode=0, stdout=json.dumps({"result": json.dumps(payload)}), stderr="")
 
@@ -53,11 +55,13 @@ def test_agy_cli_provider_parses_json_and_uses_exact_command(monkeypatch) -> Non
         "agy",
         "--output-format",
         "json",
+        "--disable-slash-commands",
         "--model",
         "gemini-helium-medium",
         "-p",
-        "prompt de prueba",
     ]
+    assert captured_kwargs.get("input") == "prompt de prueba"
+    assert all("prompt de prueba" not in arg for arg in captured_cmd)
     assert len(results) == 1
     assert results[0].veredicto == "aplicar"
 
@@ -330,14 +334,16 @@ def test_groq_sends_system_message_max_tokens_and_tracks_usage() -> None:
 
 def test_agy_cli_combines_system_instruction_with_user_prompt(monkeypatch) -> None:
     captured_cmd: list[str] = []
+    captured_input: dict[str, str] = {}
 
     def fake_run(cmd, **kwargs):
         captured_cmd.extend(cmd)
+        captured_input["value"] = kwargs.get("input", "")
         return SimpleNamespace(returncode=0, stdout=json.dumps({"result": "ok"}), stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     provider = AgyCliProvider(agy_bin="agy")
     provider.generate_text("USER_BODY", system_instruction="SYSTEM_GUARD")
-    prompt_arg = captured_cmd[captured_cmd.index("-p") + 1]
-    assert "SYSTEM_GUARD" in prompt_arg
-    assert "USER_BODY" in prompt_arg
+    assert "SYSTEM_GUARD" in captured_input["value"]
+    assert "USER_BODY" in captured_input["value"]
+    assert all("SYSTEM_GUARD" not in arg and "USER_BODY" not in arg for arg in captured_cmd)
