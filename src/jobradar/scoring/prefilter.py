@@ -409,3 +409,32 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
 
     db.commit()
     return passed_count, filtered_count
+
+
+_LAST_PREFILTER_HASH: dict[str, str] = {}
+
+
+def compute_prefilter_prefs_hash(prefs: Preferences) -> str:
+    """Hash determinista de las preferencias que afectan al prefiltro."""
+    import hashlib
+    import json
+
+    payload = {
+        "locations": prefs.locations.model_dump(),
+        "blacklist_companies": sorted(prefs.blacklist_companies),
+        "dealbreakers": sorted(prefs.dealbreakers),
+        "max_age_days": prefs.max_age_days,
+        "ats_max_age_days": prefs.ats_max_age_days,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def run_prefilter_if_needed(db: Session, prefs: Preferences) -> tuple[int, int]:
+    """Reevalúa ofertas históricas solo si cambiaron las preferencias; si no, solo `pending_prefilter`."""
+    bind = db.get_bind()
+    db_key = str(getattr(bind, "url", "default"))
+    phash = compute_prefilter_prefs_hash(prefs)
+    recheck = _LAST_PREFILTER_HASH.get(db_key) != phash
+    res = run_prefilter(db, prefs, recheck_existing=recheck)
+    _LAST_PREFILTER_HASH[db_key] = phash
+    return res

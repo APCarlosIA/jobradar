@@ -64,6 +64,7 @@ class GeminiApiProvider(LLMProvider):
                 "response_mime_type": "application/json",
                 "response_schema": list[JobScoreOutput],
                 "temperature": 0.0,
+                "thinking_config": {"thinking_budget": 0},
             }
             if json_mode
             else {"temperature": 0.2}
@@ -84,8 +85,9 @@ class GeminiApiProvider(LLMProvider):
                 )
                 meta = getattr(resp, "usage_metadata", None)
                 in_tok = int(getattr(meta, "prompt_token_count", 0) or 0) if meta else 0
-                out_tok = int(getattr(meta, "candidates_token_count", 0) or 0) if meta else 0
-                self.last_usage = (in_tok, out_tok)
+                cand_tok = int(getattr(meta, "candidates_token_count", 0) or 0) if meta else 0
+                thought_tok = int(getattr(meta, "thoughts_token_count", 0) or 0) if meta else 0
+                self.last_usage = (in_tok, cand_tok + thought_tok)
                 return str(getattr(resp, "text", "") or "")
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc

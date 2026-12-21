@@ -10,7 +10,7 @@ from urllib.parse import quote_plus, urlencode
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import desc, func, literal_column, or_, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from jobradar.analytics import build_market_report, render_market_markdown
 from jobradar.config import get_settings
@@ -36,7 +36,7 @@ from jobradar.profile.preferences import (
     load_preferences,
     save_preferences,
 )
-from jobradar.scoring.prefilter import run_prefilter
+from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
 from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import recalculate_stored_scores_if_needed, score_pending_jobs
@@ -147,7 +147,9 @@ def _query_filtered_jobs(
     safe_per_page = max(1, min(200, per_page))
     total_pages = max(1, math.ceil(total / safe_per_page)) if total else 1
     safe_page = max(1, min(page, total_pages))
-    stmt = stmt.limit(safe_per_page).offset((safe_page - 1) * safe_per_page)
+    stmt = stmt.options(defer(Job.description), defer(Job.notes)).limit(safe_per_page).offset(
+        (safe_page - 1) * safe_per_page
+    )
     return list(db.scalars(stmt).all()), int(total)
 
 
@@ -353,7 +355,7 @@ def action_score(
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     prefs = load_preferences()
-    run_prefilter(db, prefs, recheck_existing=True)
+    run_prefilter_if_needed(db, prefs)
     recalculate_stored_scores_if_needed(db, prefs)
     summary = build_profile_summary()
     provider = get_provider(provider_name)
@@ -582,8 +584,14 @@ def _build_gaps_context(
 
     counts = {st: sum(1 for p in all_proposals if p.status == st) for st in PROJECT_STATUSES}
     counts["all"] = len(all_proposals)
+    from jobradar.generation.projects import _normalized_skill_set
+
+    job_gap_sets = [_normalized_skill_set(j.skills_missing) for j in top_jobs]
     impact_counts = {
-        p.id: count_matching_jobs_for_gaps(top_jobs, p.target_gaps) for p in all_proposals
+        p.id: count_matching_jobs_for_gaps(
+            top_jobs, p.target_gaps, precomputed_job_gaps=job_gap_sets
+        )
+        for p in all_proposals
     }
 
     settings = get_settings()

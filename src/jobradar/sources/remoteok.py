@@ -22,6 +22,8 @@ class RemoteOKSource(JobSource):
 
         jobs: list[RawJob] = []
         for item in data:
+            if len(jobs) >= 80:
+                break
             if not isinstance(item, dict) or "position" not in item:
                 continue
             title = str(item.get("position") or "").strip()
