@@ -42,12 +42,12 @@
     <section>
       <h2>Cuánto pagan al año</h2>
       {% set pay = [('Publicado en la oferta', report.salaries_published), ('Estimado por la IA', report.salaries_estimated)] %}
-      {% set top = [report.salaries_published.p75, report.salaries_estimated.p75] | max %}
+      {% set top = pay | map(attribute=1) | selectattr('count', 'ge', 3) | map(attribute='p75') | max | default(0, true) %}
       <div class="space-y-5">
         {% for label, s in pay %}
         <div>
           <p class="flex flex-wrap justify-between gap-x-4"><span>{{ label }} ({{ s.count }})</span>{% if s.count %}<span class="text-lg font-semibold">{{ eur(s.median) }}</span>{% endif %}</p>
-          {% if s.count %}
+          {% if s.count >= 3 %}
           <svg class="bar" aria-hidden="true">
             <rect class="rest" width="100%" height="100%" />
             <rect class="got" x="{{ [(100 * s.p25 / top) | round(1), 99] | min }}%" width="{{ [(100 * (s.p75 - s.p25) / top) | round(1), 1] | max }}%" height="100%" />
@@ -55,7 +55,7 @@
           </svg>
           <p class="mt-1 text-sm text-soft">{% if s.p75 > s.p25 %}La mitad central paga entre {{ eur(s.p25) }} y {{ eur(s.p75) }}{% else %}Al menos la mitad paga {{ eur(s.median) }}{% endif %}</p>
           {% else %}
-          <p class="text-soft">Sin salarios en este periodo.</p>
+          <p class="text-soft">{% if s.count %}Muy pocos salarios para dar un rango.{% else %}Sin salarios en este periodo.{% endif %}</p>
           {% endif %}
         </div>
         {% endfor %}

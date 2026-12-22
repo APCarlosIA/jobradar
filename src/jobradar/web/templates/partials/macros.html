@@ -18,10 +18,11 @@
 </div>
 {% endmacro %}
 
-{% macro thousands(n) %}{% if n >= 1000 %}{{ n // 1000 }} mil{% else %}{{ n }}{% endif %}{% endmacro %}
-
 {% macro salary(job) -%}
-{% if job.salary_min and job.salary_max and job.salary_min != job.salary_max %}{% if job.salary_min >= 1000 %}{{ job.salary_min // 1000 }}{% else %}{{ job.salary_min }}{% endif %} a {{ thousands(job.salary_max) }}{% elif job.salary_min %}{{ thousands(job.salary_min) }}{% else %}Hasta {{ thousands(job.salary_max) }}{% endif %} {{ '€' if job.salary_currency == 'EUR' else job.salary_currency }}{% if job.salary_is_estimated %} (estimado){% endif %}
+{% set low, high = job.salary_min or job.salary_max, job.salary_max or job.salary_min %}
+{% set short = low >= 1000 and low % 1000 == 0 and high % 1000 == 0 %}{# «30 a 45 mil» solo si no hay que redondear #}
+{% macro n(v) %}{{ v // 1000 if short else '{:,}'.format(v).replace(',', '.') }}{% endmacro %}
+{% if not job.salary_min %}Hasta {% endif %}{% if low != high %}{{ n(low) }} a {% endif %}{{ n(high) }}{% if short %} mil{% endif %} {{ '€' if job.salary_currency == 'EUR' else job.salary_currency }}{% if job.salary_is_estimated %} (estimado){% endif %}
 {%- endmacro %}
 
 {% macro place(job) -%}

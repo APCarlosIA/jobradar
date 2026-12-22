@@ -224,7 +224,7 @@ def _baremo_context(jobs: list[Job]) -> dict:
     try:
         prefs = load_preferences()
     except (OSError, ValueError, yaml.YAMLError):
-        return {"criteria": [], "breakdowns": {}, "scores_outdated": False, "prefs_error": True}
+        return {"criteria": [], "criteria_labels": _CRITERIA, "breakdowns": {}, "scores_outdated": False, "prefs_error": True}
 
     breakdowns: dict[int, dict] = {}
     outdated = False
@@ -251,6 +251,7 @@ def _baremo_context(jobs: list[Job]) -> dict:
     weights = prefs.weights.model_dump()
     return {
         "criteria": [(key, label, weights[key]) for key, label in _CRITERIA.items() if weights[key] > 0],
+        "criteria_labels": _CRITERIA,
         "breakdowns": breakdowns,
         "scores_outdated": outdated,
         "prefs_error": False,

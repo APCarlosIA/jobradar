@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from jobradar.config import get_settings
 import jobradar.db as db_mod
+from jobradar.config import get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 from jobradar.models import Job, SourceRun
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
+from jobradar.web import routes
 from jobradar.web.app import create_app
 from jobradar.web.scheduler import get_scheduled_provider
 
@@ -743,8 +744,8 @@ def test_jobs_list_explains_capped_score_and_keeps_filters_in_url(tmp_path, monk
     db_url = f"sqlite:///{tmp_path / 'baremo.db'}"
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("PROFILE_DIR", str(tmp_path))
-    from jobradar.config import get_settings
     import jobradar.db as db_mod
+    from jobradar.config import get_settings
 
     get_settings.cache_clear()
     db_mod._engine = None
@@ -835,3 +836,31 @@ def test_dashboard_warns_only_about_failures_in_last_search(tmp_path, monkeypatc
         assert "No se pudo consultar caida" in html
         assert "No se pudo consultar recuperada" not in html and "desactivada" not in html
     get_settings.cache_clear()
+
+
+def test_salary_is_never_rounded_away() -> None:
+    macros = create_app().state.templates.env.get_template("partials/macros.html").module
+
+    def salary(low, high) -> str:
+        job = Job(salary_min=low, salary_max=high, salary_currency="EUR", salary_is_estimated=False)
+        return " ".join(macros.salary(job).split())
+
+    assert salary(75000, 115000) == "75 a 115 mil €"
+    assert salary(30500, 30900) == "30.500 a 30.900 €"
+    assert salary(900, 1200) == "900 a 1.200 €"
+    assert salary(40000, None) == "40 mil €"
+    assert salary(None, 40000) == "Hasta 40 mil €"
+
+
+def test_market_draws_no_salary_range_with_two_offers(monkeypatch) -> None:
+    build = routes.build_market_report
+
+    def two_salaries(*args, **kwargs) -> dict:
+        two = {"count": 2, "median": 30000, "p25": 20000, "p75": 20000}
+        none = {"count": 0, "median": 0, "p25": 0, "p75": 0}
+        return {**build(*args, **kwargs), "salaries_published": two, "salaries_estimated": none}
+
+    monkeypatch.setattr(routes, "build_market_report", two_salaries)
+    with TestClient(create_app()) as client:
+        html = client.get("/market").text
+    assert "Muy pocos salarios" in html and "Las barras van" not in html

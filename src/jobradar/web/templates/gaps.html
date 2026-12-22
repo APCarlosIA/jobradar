@@ -9,7 +9,7 @@
     <span class="min-w-0">
       <span class="flex justify-between gap-4"><span class="min-w-0 break-words font-semibold">{{ item.skill }}</span><span class="shrink-0">{{ item.count }}<span class="sr-only"> ofertas</span></span></span>
       {{ ui.bar((100 * item.count / analyzed_jobs) | round(1) if analyzed_jobs else 0) }}
-      <span class="mt-1 line-clamp-1 break-all text-sm text-soft">{{ item.jobs | join(', ') }}</span>
+      <span class="mt-1 line-clamp-1 break-all text-sm text-soft" title="{{ item.jobs | join(', ') }}">{{ item.jobs | join(', ') }}</span>
     </span>
   </label>
 </li>

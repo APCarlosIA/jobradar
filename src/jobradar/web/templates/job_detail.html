@@ -34,6 +34,10 @@
     {% endif %}
     <div class="min-w-0">
       {% if detail and criteria %}{{ ui.cells(detail, criteria, labels=true) }}{% endif %}
+      {% set shown = criteria | map(attribute=0) | list if detail else [] %}
+      {% set others = [] %}
+      {% for key, value in (job.subscores or {}).items() if key not in shown %}{{ others.append(criteria_labels.get(key, key) ~ ' ' ~ value) or '' }}{% endfor %}
+      {% if others %}<p class="mt-2">{{ 'No cuentan en tu nota' if shown else 'Puntos sobre 100' }}: {{ others | join(', ') }}.</p>{% endif %}
       {% if detail and detail.cap_reason %}{{ ui.cap(job, detail) }}{% endif %}
       {% if detail and detail.favorite_bonus %}<p class="mt-2">Incluye un extra por ser una de tus empresas favoritas.</p>{% endif %}
       {% set why = ui.unscored(job) %}
