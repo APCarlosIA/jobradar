@@ -852,7 +852,11 @@ def test_salary_is_never_rounded_away() -> None:
     assert salary(None, 40000) == "Hasta 40 mil €"
 
 
-def test_market_draws_no_salary_range_with_two_offers(monkeypatch) -> None:
+def test_market_draws_no_salary_range_with_two_offers(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'market.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
     build = routes.build_market_report
 
     def two_salaries(*args, **kwargs) -> dict:
