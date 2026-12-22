@@ -868,3 +868,45 @@ def test_market_draws_no_salary_range_with_two_offers(tmp_path, monkeypatch) -> 
     with TestClient(create_app()) as client:
         html = client.get("/market").text
     assert "Muy pocos salarios" in html and "Las barras van" not in html
+
+
+def test_saving_profile_recalculates_stored_scores(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'recalc.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    sub = {"encaje_tecnico": 60, "codigo_agentes": 90, "salario_vs_actual": 80,
+           "remoto_flexibilidad": 70, "crecimiento_producto": 50}
+
+    def save(client, **weights) -> str:
+        data = {"candidate_name": "Test Person", **{f"w_{k}": weights.get(k, 0) for k in sub}}
+        return client.post("/profile", data=data).text
+
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            job = Job(source="test", external_id="recalc", title="AI Engineer", company="Acme",
+                      dedup_key="recalc", scoring_status="scored", score_total=1.0, verdict="guardar",
+                      subscores_json=json.dumps(sub))
+            db.add(job)
+            db.commit()
+            job_id = job.id
+
+        def score() -> float:
+            with get_session_factory()() as db:
+                return db.get(Job, job_id).score_total
+
+        assert "1 nota recalculada." in save(client, codigo_agentes=100)
+        assert score() == 90.0
+
+        assert routes.pipeline_lock.acquire(blocking=False)
+        try:
+            assert "Hay una búsqueda o puntuación en curso" in save(client, salario_vs_actual=100)
+        finally:
+            routes.pipeline_lock.release()
+        assert score() == 90.0
+
+        save(client, salario_vs_actual=100)
+        assert score() == 80.0
+        save(client, salario_vs_actual=90)  # no suma 100: se rechaza y la nota no cambia
+        assert score() == 80.0
+    get_settings.cache_clear()

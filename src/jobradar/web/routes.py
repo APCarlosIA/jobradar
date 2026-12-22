@@ -873,6 +873,7 @@ async def profile_save(
     linkedin_text: str = Form(""),
     projects_text: str = Form(""),
     cv_file: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
     current_prefs = load_preferences(pdir)
@@ -991,8 +992,19 @@ async def profile_save(
         (pdir / "projects.md").write_text(projects_text.strip() + "\n", encoding="utf-8")
 
     build_profile_summary(pdir)
+
+    msg = "Perfil guardado."
+    if pipeline_lock.acquire(blocking=False):
+        try:
+            updated = recalculate_stored_scores_if_needed(db, updated_prefs)
+        finally:
+            pipeline_lock.release()
+        if updated:
+            msg += f" {updated} {'nota recalculada' if updated == 1 else 'notas recalculadas'}."
+    else:
+        msg += " Hay una búsqueda o puntuación en curso: las notas se recalcularán la próxima vez que puntúes."
     return RedirectResponse(
-        url=f"/profile?msg={quote_plus('Perfil guardado.')}",
+        url=f"/profile?msg={quote_plus(msg)}",
         status_code=303,
     )
 
