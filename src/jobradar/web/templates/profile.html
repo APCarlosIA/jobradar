@@ -81,7 +81,7 @@
   <section class="section">
     <div>
       <h2>Qué ve la IA</h2>
-      <p class="text-soft">Recibe tu experiencia y lo que pongas en esta página, sueldos incluidos. Antes se ocultan tu nombre, tu contacto y tu dirección.</p>
+      <p class="text-soft">Recibe tu experiencia y lo que pongas en esta página, sueldos incluidos. {% if prefs.anonymize.enabled %}Antes se ocultan tu nombre, tu contacto y tu dirección.{% else %}Ahora mismo no se oculta nada: guarda el perfil para ocultar tu nombre, tu contacto y tu dirección.{% endif %}</p>
     </div>
     <div class="min-w-0 space-y-4">
       <div class="grid gap-4 sm:grid-cols-3">

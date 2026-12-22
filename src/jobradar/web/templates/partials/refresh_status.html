@@ -14,7 +14,7 @@
   {% elif refresh_state.message %}
   <div class="notice {% if refresh_state.is_error %}notice-error{% endif %}">
     <p class="measure min-w-0 break-words">{{ refresh_state.message }}</p>
-    <a href="/" class="btn">Ver la lista actualizada</a>
+    <a href="/" class="btn">{% if refresh_state.is_error %}Ver la lista{% else %}Ver la lista actualizada{% endif %}</a>
   </div>
   {% endif %}
 </div>

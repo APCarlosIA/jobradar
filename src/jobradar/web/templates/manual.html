@@ -10,10 +10,10 @@
   {{ ui.notices(none, error) }}
 
   <form method="post" action="/manual" data-loading-text="Guardando…" class="mt-6 grid gap-5 sm:grid-cols-2">
-    <label class="field"><span>Puesto</span>
+    <label class="field"><span>Puesto (obligatorio)</span>
       <input id="manual-title" type="text" name="title" required value="{{ form.title }}" placeholder="Applied AI Engineer" class="input" />
     </label>
-    <label class="field"><span>Empresa</span>
+    <label class="field"><span>Empresa (obligatorio)</span>
       <input id="manual-company" type="text" name="company" required value="{{ form.company }}" class="input" />
     </label>
     <label class="field sm:col-span-2"><span>Enlace (opcional si pegas la descripción)</span>
