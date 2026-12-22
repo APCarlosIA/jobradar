@@ -136,6 +136,7 @@ def create_app() -> FastAPI:
             "script-src 'self'; "
             "style-src 'self'; "
             "img-src 'self' data:; "
+            "font-src 'self'; "
             "connect-src 'self'; "
             "form-action 'self'; "
             "base-uri 'self'; "
@@ -149,7 +150,6 @@ def create_app() -> FastAPI:
         return response
 
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-    templates.env.globals["get_app_port"] = lambda: get_settings().port
     app.state.templates = templates
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)

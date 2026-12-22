@@ -8,6 +8,7 @@ import math
 import re
 from urllib.parse import quote_plus, urlencode
 
+import yaml
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import desc, func, literal_column, or_, select, text, update
@@ -24,7 +25,7 @@ from jobradar.generation.projects import (
 )
 from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
-from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun
+from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
 from jobradar.profile.builder import build_profile_summary, has_profile_text
 from jobradar.profile.preferences import (
     AnonymizeConfig,
@@ -40,7 +41,11 @@ from jobradar.profile.preferences import (
 from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
 from jobradar.scoring.providers import get_provider
 from jobradar.scoring.providers.base import ProviderError
-from jobradar.scoring.scorer import recalculate_stored_scores_if_needed, score_pending_jobs
+from jobradar.scoring.scorer import (
+    explain_weighted_score,
+    recalculate_stored_scores_if_needed,
+    score_pending_jobs,
+)
 from jobradar.sources.manual import build_manual_job
 from jobradar.web.refresh_manager import pipeline_lock, refresh_manager
 
@@ -73,6 +78,24 @@ def _build_fts5_query(raw_query: str) -> str | None:
     if not tokens:
         return None
     return " ".join(f'"{tok}"*' for tok in tokens)
+
+
+_CRITERIA = {
+    "encaje_tecnico": "Encaje técnico",
+    "codigo_agentes": "Código y agentes",
+    "salario_vs_actual": "Salario",
+    "remoto_flexibilidad": "Remoto",
+    "crecimiento_producto": "Producto",
+}
+
+
+def _cap_reason(causes: list[str]) -> str:
+    """Explica en una frase los topes que bajaron la nota."""
+    low = [f"«{_CRITERIA[c]}»" for c in causes if c in _CRITERIA]
+    parts = [f"{' y '.join(low)} no {'llega' if len(low) == 1 else 'llegan'} al mínimo"] if low else []
+    if "verdict" in causes:
+        parts.append("la IA aconseja descartarla")
+    return " y ".join(parts)
 
 
 def _query_filtered_jobs(
@@ -185,9 +208,62 @@ def _pagination_context(filters: dict[str, str], total: int, page: int, per_page
     }
 
 
+def _list_url(filters: dict[str, str], page: int, per_page: int) -> str:
+    """URL de la lista con los filtros activos, para poder volver a ella desde una oferta."""
+    defaults = {"max_days": "30", "sort": "score"}
+    params = {k: v for k, v in filters.items() if v and v != defaults.get(k)}
+    if page > 1:
+        params["page"] = str(page)
+    if per_page != 50:
+        params["per_page"] = str(per_page)
+    return f"/?{urlencode(params)}" if params else "/"
+
+
+def _baremo_context(jobs: list[Job]) -> dict:
+    """Pesos del baremo y desglose de la nota de cada oferta (solo lectura)."""
+    try:
+        prefs = load_preferences()
+    except (OSError, ValueError, yaml.YAMLError):
+        return {"criteria": [], "criteria_labels": _CRITERIA, "breakdowns": {}, "scores_outdated": False, "prefs_error": True}
+
+    breakdowns: dict[int, dict] = {}
+    outdated = False
+    for job in jobs:
+        if job.score_total is None:
+            continue
+        try:
+            sub = SubScoresSchema.model_validate(job.subscores)
+        except ValueError:
+            continue
+        raw, total, causes = explain_weighted_score(
+            sub, prefs.weights, job.verdict, job.company, prefs.favorite_companies
+        )
+        # La nota guardada solo se recalcula al puntuar: con otros pesos, el tope mostrado sería falso.
+        current = abs(total - job.score_total) < 0.1
+        if not current and not job.source.startswith("fixture:"):
+            outdated = True
+        breakdowns[job.id] = {
+            "sub": sub.model_dump(),
+            "raw": raw,
+            "favorite_bonus": current and total > raw,  # el bono solo existe si no hay topes
+            "cap_reason": _cap_reason(causes) if current and round(raw) > round(total) else "",
+        }
+    weights = prefs.weights.model_dump()
+    return {
+        "criteria": [(key, label, weights[key]) for key, label in _CRITERIA.items() if weights[key] > 0],
+        "criteria_labels": _CRITERIA,
+        "breakdowns": breakdowns,
+        "scores_outdated": outdated,
+        "prefs_error": False,
+    }
+
+
 def _get_status_context(db: Session) -> dict:
     settings = get_settings()
-    recent_runs = list(db.scalars(select(SourceRun).order_by(desc(SourceRun.id)).limit(10)).all())
+    # Último resultado de cada fuente en la última búsqueda: ni fallos ya resueltos ni fuentes desactivadas
+    latest_runs = select(func.max(SourceRun.id)).group_by(SourceRun.source_name)
+    runs = db.scalars(select(SourceRun).where(SourceRun.id.in_(latest_runs)).order_by(desc(SourceRun.id))).all()
+    recent_runs = [r for r in runs if runs[0].started_at - r.started_at < timedelta(hours=1)]
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     usages = list(db.scalars(select(LlmUsage).where(LlmUsage.usage_date == today)).all())
     pending_count = (
@@ -265,6 +341,7 @@ def dashboard(
             "banner_message": msg or None,
             "filters": filters,
             **_pagination_context(filters, total, page, per_page),
+            **_baremo_context(jobs),
         }
     )
     return request.app.state.templates.TemplateResponse(request, "dashboard.html", ctx)
@@ -314,6 +391,7 @@ def jobs_partial(
         "max_days": max_days,
         "sort": sort,
     }
+    pagination = _pagination_context(filters, total, page, per_page)
     return request.app.state.templates.TemplateResponse(
         request,
         "partials/job_list.html",
@@ -321,8 +399,12 @@ def jobs_partial(
             "jobs": jobs,
             "total_jobs": total,
             "kanban_states": KANBAN_STATES,
-            **_pagination_context(filters, total, page, per_page),
+            "filters": filters,
+            "is_partial": True,
+            **pagination,
+            **_baremo_context(jobs),
         },
+        headers={"HX-Replace-Url": _list_url(filters, pagination["page"], pagination["per_page"])},
     )
 
 
@@ -424,6 +506,7 @@ def job_detail(
             "default_provider": provider or settings.default_llm_provider,
             "banner_message": msg or None,
             "gen_error": err or None,
+            **_baremo_context([job]),
         },
     )
 
@@ -484,7 +567,7 @@ def generate_job_doc(
         summary = build_profile_summary()
         generate_document(db, job=job, doc_type=doc_type, provider=provider, summary=summary)
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Documento generado correctamente.')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Documento preparado. Revísalo antes de enviarlo.')}",
             status_code=303,
         )
     except ProviderError as exc:
@@ -512,7 +595,7 @@ def generate_quick_apply_pack(
     missing = [dt for dt in ("cover_letter", "adapted_cv") if dt not in existing_types]
     if not missing:
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&msg={quote_plus('El pack rápido (carta y CV adaptado) ya estaba generado.')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&msg={quote_plus('La carta y el CV ya estaban preparados.')}",
             status_code=303,
         )
 
@@ -523,7 +606,7 @@ def generate_quick_apply_pack(
         for dt in missing:
             generate_document(db, job=job, doc_type=dt, provider=provider, summary=summary)
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus(f'Pack rápido generado ({len(missing)} documento(s) listo(s)).')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Carta y CV preparados. Revísalos antes de enviarlos.')}",
             status_code=303,
         )
     except ProviderError as exc:
@@ -579,7 +662,12 @@ def manual_submit(
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         return request.app.state.templates.TemplateResponse(
-            request, "manual.html", {"error": str(exc)}
+            request,
+            "manual.html",
+            {
+                "error": f"No se ha guardado la oferta: {exc}",
+                "form": {"title": title, "company": company, "location": location, "url": url, "description": description},
+            },
         )
 
 
@@ -660,7 +748,7 @@ def generate_gap_projects(
             focus_skills=focus_skills,
             custom_goal=custom_goal,
         )
-        msg = f"Generadas {len(created)} propuestas de proyectos personales con '{provider.name}'."
+        msg = f"Proyectos nuevos: {len(created)}, propuestos con {provider.name}."
         return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     except (ProviderError, ValueError) as exc:
         ctx = _build_gaps_context(
@@ -686,8 +774,8 @@ def update_project_proposal_status(
         if status == "completado":
             queued = complete_project_proposal(db, proposal)
             msg = (
-                f"Proyecto '{proposal.title}' añadido a tu perfil (projects.md + profile_summary.json). "
-                f"{queued} oferta(s) afectada(s) encolada(s) para re-scoring."
+                f"«{proposal.title}» añadido a los proyectos de tu perfil. "
+                f"Ofertas que se volverán a puntuar: {queued}."
             )
             return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     return RedirectResponse(url="/gaps", status_code=303)
@@ -785,6 +873,7 @@ async def profile_save(
     linkedin_text: str = Form(""),
     projects_text: str = Form(""),
     cv_file: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
     current_prefs = load_preferences(pdir)
@@ -792,7 +881,7 @@ async def profile_save(
     try:
         if not candidate_name.strip():
             raise ValueError(
-                "Indica tu nombre completo en 'Nombre a ocultar (PII)': se elimina antes de enviar tu CV al modelo."
+                "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
             )
         weights = WeightsConfig(
             encaje_tecnico=w_encaje_tecnico,
@@ -903,8 +992,19 @@ async def profile_save(
         (pdir / "projects.md").write_text(projects_text.strip() + "\n", encoding="utf-8")
 
     build_profile_summary(pdir)
+
+    msg = "Perfil guardado."
+    if pipeline_lock.acquire(blocking=False):
+        try:
+            updated = recalculate_stored_scores_if_needed(db, updated_prefs)
+        finally:
+            pipeline_lock.release()
+        if updated:
+            msg += f" {updated} {'nota recalculada' if updated == 1 else 'notas recalculadas'}."
+    else:
+        msg += " Hay una búsqueda o puntuación en curso: las notas se recalcularán la próxima vez que puntúes."
     return RedirectResponse(
-        url=f"/profile?msg={quote_plus('Perfil guardado y resumen anonimizado reconstruido.')}",
+        url=f"/profile?msg={quote_plus(msg)}",
         status_code=303,
     )
 

@@ -159,6 +159,8 @@ La UI funciona **100 % sin conexión** y sin recursos de terceros:
   # macOS arm64 SHA-256: a1d0c7985759accca0bf12e51ac1dcbf0f6cf2fffb62e6e0f62d091c477a10a3
   tailwindcss -c tailwind.config.js -i src/jobradar/web/static/input.css -o src/jobradar/web/static/tailwind.css --minify
   ```
+  Los colores, medidas y componentes se definen en `src/jobradar/web/static/input.css`; `tailwind.config.js` solo expone esos valores como clases.
+- **Encode Sans (`src/jobradar/web/static/fonts/`):** fuente variable (peso y ancho) servida en local, con licencia SIL OFL 1.1 (`OFL.txt`).
 - **HTMX (`src/jobradar/web/static/htmx.min.js`):** vendorizado en versión `2.0.4` (`SHA-256: e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Para actualizarlo:
   ```bash
   curl -fsSL -o src/jobradar/web/static/htmx.min.js https://unpkg.com/htmx.org@<VERSION>/dist/htmx.min.js

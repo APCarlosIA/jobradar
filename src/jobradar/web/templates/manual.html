@@ -1,50 +1,31 @@
 {% extends "base.html" %}
+{% import "partials/macros.html" as ui %}
 {% block title %}Añadir oferta — Job Radar{% endblock %}
 
 {% block content %}
-<div class="max-w-2xl mx-auto space-y-5">
-  <div>
-    <h1 class="text-xl font-semibold text-slate-100">Añadir oferta manualmente</h1>
-    <p class="text-sm text-slate-400 mt-1">Pega una URL (respetando robots.txt) o el texto completo de la oferta.</p>
-  </div>
+{% set form = form | default({}) %}
+<div class="max-w-2xl">
+  <h1>Añadir una oferta</h1>
+  <p class="measure mt-2 text-soft">Pega el enlace o la descripción. Pasará por tus reglas y quedará pendiente de puntuar.</p>
+  {{ ui.notices(none, error) }}
 
-  {% if error %}
-  <div class="bg-red-950/60 border border-red-800 text-red-200 text-sm rounded p-3">{{ error }}</div>
-  {% endif %}
-
-  <form method="post" action="/manual" class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-    <div class="grid sm:grid-cols-2 gap-4">
-      <div>
-        <label for="manual-title" class="block text-xs font-mono text-slate-400 mb-1">Puesto *</label>
-        <input id="manual-title" type="text" name="title" required placeholder="Ej. Applied AI Engineer"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
-      </div>
-      <div>
-        <label for="manual-company" class="block text-xs font-mono text-slate-400 mb-1">Empresa *</label>
-        <input id="manual-company" type="text" name="company" required placeholder="Ej. Bending Spoons"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
-      </div>
-    </div>
-    <div class="grid sm:grid-cols-2 gap-4">
-      <div>
-        <label for="manual-location" class="block text-xs font-mono text-slate-400 mb-1">Ubicación</label>
-        <input id="manual-location" type="text" name="location" value="Remote (EU)"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
-      </div>
-      <div>
-        <label for="manual-url" class="block text-xs font-mono text-slate-400 mb-1">URL (opcional)</label>
-        <input id="manual-url" type="url" name="url" placeholder="https://..."
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
-      </div>
-    </div>
-    <div>
-      <label for="manual-description" class="block text-xs font-mono text-slate-400 mb-1">Descripción (opcional si pones URL)</label>
-      <textarea id="manual-description" name="description" rows="6" placeholder="Pega aquí los requisitos y responsabilidades..."
-                class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200"></textarea>
-    </div>
-    <button type="submit" class="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-slate-950">
-      Guardar oferta
-    </button>
+  <form method="post" action="/manual" data-loading-text="Guardando…" class="mt-6 grid gap-5 sm:grid-cols-2">
+    <label class="field"><span>Puesto (obligatorio)</span>
+      <input id="manual-title" type="text" name="title" required value="{{ form.title }}" placeholder="Applied AI Engineer" class="input" />
+    </label>
+    <label class="field"><span>Empresa (obligatorio)</span>
+      <input id="manual-company" type="text" name="company" required value="{{ form.company }}" class="input" />
+    </label>
+    <label class="field sm:col-span-2"><span>Enlace (opcional si pegas la descripción)</span>
+      <input id="manual-url" type="url" name="url" value="{{ form.url }}" placeholder="https://" class="input" />
+    </label>
+    <label class="field sm:col-span-2"><span>Descripción (opcional si pones el enlace)</span>
+      <textarea id="manual-description" name="description" rows="8" placeholder="Requisitos y responsabilidades" class="input">{{ form.description }}</textarea>
+    </label>
+    <label class="field"><span>Ubicación</span>
+      <input id="manual-location" type="text" name="location" value="{{ form.location | default('Remote (EU)') }}" class="input" />
+    </label>
+    <div class="sm:col-span-2"><button type="submit" class="btn btn-main w-full sm:w-auto">Guardar oferta</button></div>
   </form>
 </div>
 {% endblock %}

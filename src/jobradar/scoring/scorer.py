@@ -81,6 +81,33 @@ def compute_weighted_score(
     return round(total, 1)
 
 
+def explain_weighted_score(
+    sub: SubScoresSchema,
+    weights: WeightsConfig,
+    verdict: str | None = None,
+    company: str = "",
+    favorite_companies: list[str] | None = None,
+) -> tuple[float, float, list[str]]:
+    """Desglosa `compute_weighted_score`: suma sin topes, total final y qué topes bajaron la nota."""
+    raw = sum(getattr(sub, key) * weight for key, weight in weights.model_dump().items()) / 100.0
+    total = compute_weighted_score(sub, weights, verdict, company, favorite_companies)
+
+    caps = [
+        ("remoto_flexibilidad", sub.remoto_flexibilidad <= 20, 0.55, 42.0),
+        ("remoto_flexibilidad", 20 < sub.remoto_flexibilidad <= 40, 1.0, 58.0),
+        ("encaje_tecnico", sub.encaje_tecnico <= 35, 0.65, 45.0),
+        ("codigo_agentes", sub.codigo_agentes <= 25, 1.0, 45.0),
+        ("verdict", verdict == "descartar", 1.0, 48.0),
+    ]
+    running, causes = raw, []
+    for key, applies, factor, ceiling in caps:
+        capped = min(running * factor, ceiling)
+        if applies and capped < running:
+            running = capped
+            causes.append(key)
+    return round(raw, 1), total, causes
+
+
 def recalculate_stored_scores(db: Session, prefs: Preferences) -> int:
     """Recalcula `score_total` en ofertas ya puntuadas sin gastar cuota LLM."""
     scored_jobs = db.scalars(

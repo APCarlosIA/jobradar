@@ -117,9 +117,10 @@ def test_run_ingestion_rolls_back_and_isolates_db_errors(tmp_path) -> None:
         runs = run_ingestion(db, sources=[BrokenDbSource(), HealthySource()])
 
     assert len(runs) == 2
-    assert runs[0].status == "error"
-    assert runs[1].status == "ok"
-    assert runs[1].inserted_count == 1
+    by_source = {run.source_name: run for run in runs}  # las fuentes terminan en cualquier orden
+    assert by_source["broken_db"].status == "error"
+    assert by_source["healthy"].status == "ok"
+    assert by_source["healthy"].inserted_count == 1
     get_engine(db_url).dispose()
 
 

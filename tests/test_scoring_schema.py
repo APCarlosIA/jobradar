@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 
+from itertools import product
+
 from jobradar.db import get_engine, get_session_factory, init_db
-from jobradar.models import Job, JobScoreOutput
+from jobradar.models import Job, JobScoreOutput, SubScoresSchema
 from jobradar.profile.builder import ProfileSummary
 from jobradar.profile.preferences import Preferences
 from jobradar.scoring.providers.base import LLMProvider
-from jobradar.scoring.scorer import compute_weighted_score, score_pending_jobs
+from jobradar.scoring.scorer import compute_weighted_score, explain_weighted_score, score_pending_jobs
 
 
 class FakeBatchProvider(LLMProvider):
@@ -104,6 +106,27 @@ def test_weighted_score_caps_ineligible_and_boosts_favorites() -> None:
         favorite_companies=prefs.favorite_companies,
     )
     assert boosted == round(base + 3.0, 1)
+
+
+def test_explain_weighted_score_matches_real_score_at_cap_limits() -> None:
+    prefs = Preferences()
+    for remoto, encaje, codigo in product((20, 21, 40, 41, 95), (35, 36, 90), (25, 26, 90)):
+        for verdict, company in product(("aplicar", "descartar"), ("Acme", "Otra")):
+            sub = SubScoresSchema(
+                encaje_tecnico=encaje, codigo_agentes=codigo, salario_vs_actual=90,
+                remoto_flexibilidad=remoto, crecimiento_producto=90,
+            )
+            args = (sub, prefs.weights, verdict, company, ["acme"])
+            raw, total, causes = explain_weighted_score(*args)
+            assert total == compute_weighted_score(*args)
+            assert bool(causes) == (total < raw)
+
+    # Solo se nombran los topes que bajaron la nota: aquí "descartar" (48) ya no baja nada desde 42
+    assert explain_weighted_score(
+        SubScoresSchema(encaje_tecnico=90, codigo_agentes=90, salario_vs_actual=90,
+                        remoto_flexibilidad=20, crecimiento_producto=90),
+        prefs.weights, "descartar",
+    )[2] == ["remoto_flexibilidad"]
 
 
 def test_score_pending_jobs_marks_estimated_salary_and_uses_cache(tmp_path) -> None:

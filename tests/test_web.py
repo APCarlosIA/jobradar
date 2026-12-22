@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, UTC
+import json
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+import jobradar.db as db_mod
+from jobradar.config import get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
-from jobradar.models import Job
+from jobradar.models import Job, SourceRun
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
+from jobradar.web import routes
 from jobradar.web.app import create_app
 from jobradar.web.scheduler import get_scheduled_provider
 
@@ -379,6 +383,7 @@ def test_csp_headers_and_offline_local_assets(tmp_path, monkeypatch) -> None:
             assert "img-src 'self' data:" in csp
             assert "connect-src 'self'" in csp
             assert "form-action 'self'" in csp
+            assert "font-src 'self'" in csp
             assert "base-uri 'self'" in csp
             assert "object-src 'none'" in csp
             assert "frame-ancestors 'none'" in csp
@@ -733,3 +738,175 @@ def test_market_radar_view_and_markdown_export_respect_strict_csp(tmp_path, monk
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_jobs_list_explains_capped_score_and_keeps_filters_in_url(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'baremo.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("PROFILE_DIR", str(tmp_path))
+    import jobradar.db as db_mod
+    from jobradar.config import get_settings
+
+    get_settings.cache_clear()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    prefs_file = tmp_path / "preferences.yaml"
+    prefs_file.write_text("{}", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        with get_session_factory(db_url)() as db:
+            db.add(
+                Job(
+                    source="test", dedup_key="tope", title="Oferta con tope", company="Acme",
+                    scoring_status="scored", score_total=45.0, verdict="guardar",
+                    subscores_json='{"encaje_tecnico": 90, "codigo_agentes": 25, "salario_vs_actual": 90, '
+                    '"remoto_flexibilidad": 90, "crecimiento_producto": 90}',
+                )
+            )
+            db.commit()
+
+        r = client.get("/jobs/partial?q=tope&max_days=30&sort=score")
+        assert r.headers["HX-Replace-Url"] == "/?q=tope"
+        assert "pero se queda en 45 porque «Código y agentes» no llega al mínimo" in r.text
+
+        # Con otros pesos la nota guardada ya no corresponde: se avisa y no se inventa un tope
+        prefs_file.write_text(
+            "weights: {encaje_tecnico: 0, codigo_agentes: 100, salario_vs_actual: 0, "
+            "remoto_flexibilidad: 0, crecimiento_producto: 0}",
+            encoding="utf-8",
+        )
+        r = client.get("/jobs/partial")
+        assert "Has cambiado tus pesos" in r.text and "Sumaría" not in r.text
+
+        prefs_file.write_text("weights: [mal", encoding="utf-8")
+        r = client.get("/")
+        assert r.status_code == 200 and "preferences.yaml" in r.text and "Oferta con tope" in r.text
+    get_settings.cache_clear()
+
+
+def test_job_detail_explains_score_and_manual_error_keeps_input(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'detail.db'}")
+    empty_profile = tmp_path / "profile"
+    empty_profile.mkdir()
+    monkeypatch.setenv("PROFILE_DIR", str(empty_profile))
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            job = Job(
+                source="remoteok", dedup_key="k", title="AI Engineer", company="Acme", location="US",
+                description="x", scoring_status="scored", verdict="aplicar", score_total=42.0,
+                subscores_json=json.dumps({
+                    "encaje_tecnico": 90, "codigo_agentes": 90, "salario_vs_actual": 90,
+                    "remoto_flexibilidad": 20, "crecimiento_producto": 90,
+                }),
+            )
+            db.add(job)
+            db.commit()
+            job_id = job.id
+        detail = client.get(f"/jobs/{job_id}").text
+        assert "pero se queda en 42" in detail and "style=" not in detail
+
+        def _fail(**_kwargs):
+            raise ValueError("fallo simulado")
+
+        monkeypatch.setattr("jobradar.web.routes.build_manual_job", _fail)
+        failed = client.post("/manual", data={"title": "", "company": "Acme", "description": "Texto largo"}).text
+        assert "No se ha guardado la oferta" in failed and "Texto largo" in failed
+    get_settings.cache_clear()
+
+
+def test_dashboard_warns_only_about_failures_in_last_search(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'runs.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    now = datetime.now(UTC)
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            old = now - timedelta(days=2)
+            db.add(SourceRun(source_name="desactivada", started_at=old, status="error", error_message="x"))
+            db.add(SourceRun(source_name="recuperada", started_at=old, status="error", error_message="x"))
+            db.add(SourceRun(source_name="caida", started_at=now, status="error", error_message="x"))
+            db.add(SourceRun(source_name="recuperada", started_at=now, status="ok"))
+            db.add_all([SourceRun(source_name=f"fuente{i}", started_at=now, status="ok") for i in range(12)])
+            db.commit()
+        html = client.get("/").text
+        assert "No se pudo consultar caida" in html
+        assert "No se pudo consultar recuperada" not in html and "desactivada" not in html
+    get_settings.cache_clear()
+
+
+def test_salary_is_never_rounded_away() -> None:
+    macros = create_app().state.templates.env.get_template("partials/macros.html").module
+
+    def salary(low, high) -> str:
+        job = Job(salary_min=low, salary_max=high, salary_currency="EUR", salary_is_estimated=False)
+        return " ".join(macros.salary(job).split())
+
+    assert salary(75000, 115000) == "75 a 115 mil €"
+    assert salary(30500, 30900) == "30.500 a 30.900 €"
+    assert salary(900, 1200) == "900 a 1.200 €"
+    assert salary(40000, None) == "40 mil €"
+    assert salary(None, 40000) == "Hasta 40 mil €"
+
+
+def test_market_draws_no_salary_range_with_two_offers(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'market.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    build = routes.build_market_report
+
+    def two_salaries(*args, **kwargs) -> dict:
+        two = {"count": 2, "median": 30000, "p25": 20000, "p75": 20000}
+        none = {"count": 0, "median": 0, "p25": 0, "p75": 0}
+        return {**build(*args, **kwargs), "salaries_published": two, "salaries_estimated": none}
+
+    monkeypatch.setattr(routes, "build_market_report", two_salaries)
+    with TestClient(create_app()) as client:
+        html = client.get("/market").text
+    assert "Muy pocos salarios" in html and "Las barras van" not in html
+
+
+def test_saving_profile_recalculates_stored_scores(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'recalc.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    sub = {"encaje_tecnico": 60, "codigo_agentes": 90, "salario_vs_actual": 80,
+           "remoto_flexibilidad": 70, "crecimiento_producto": 50}
+
+    def save(client, **weights) -> str:
+        data = {"candidate_name": "Test Person", **{f"w_{k}": weights.get(k, 0) for k in sub}}
+        return client.post("/profile", data=data).text
+
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            job = Job(source="test", external_id="recalc", title="AI Engineer", company="Acme",
+                      dedup_key="recalc", scoring_status="scored", score_total=1.0, verdict="guardar",
+                      subscores_json=json.dumps(sub))
+            db.add(job)
+            db.commit()
+            job_id = job.id
+
+        def score() -> float:
+            with get_session_factory()() as db:
+                return db.get(Job, job_id).score_total
+
+        assert "1 nota recalculada." in save(client, codigo_agentes=100)
+        assert score() == 90.0
+
+        assert routes.pipeline_lock.acquire(blocking=False)
+        try:
+            assert "Hay una búsqueda o puntuación en curso" in save(client, salario_vs_actual=100)
+        finally:
+            routes.pipeline_lock.release()
+        assert score() == 90.0
+
+        save(client, salario_vs_actual=100)
+        assert score() == 80.0
+        save(client, salario_vs_actual=90)  # no suma 100: se rechaza y la nota no cambia
+        assert score() == 80.0
+    get_settings.cache_clear()

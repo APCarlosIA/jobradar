@@ -1,238 +1,133 @@
 {% extends "base.html" %}
-{% block title %}Gaps y Proyectos Personales — Job Radar{% endblock %}
+{% import "partials/macros.html" as ui %}
+{% block title %}Carencias y proyectos — Job Radar{% endblock %}
+
+{% macro gap(item) %}
+<li>
+  <label class="gap-row">
+    <input type="checkbox" form="project-gen-form" name="focus_skills" value="{{ item.skill }}" />
+    <span class="min-w-0">
+      <span class="flex justify-between gap-4"><span class="min-w-0 break-words font-semibold">{{ item.skill }}</span><span class="shrink-0">{{ item.count }}<span class="sr-only"> ofertas</span></span></span>
+      {{ ui.bar((100 * item.count / analyzed_jobs) | round(1) if analyzed_jobs else 0) }}
+      <span class="mt-1 line-clamp-1 break-all text-sm text-soft" title="{{ item.jobs | join(', ') }}">{{ item.jobs | join(', ') }}</span>
+    </span>
+  </label>
+</li>
+{% endmacro %}
 
 {% block content %}
-<div class="space-y-6">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-    <div>
-      <h1 class="text-xl font-semibold text-slate-100">Gaps y Proyectos Personales</h1>
-      <p class="text-sm text-slate-400 mt-1">
-        Skills que más se repiten como faltantes en {{ analyzed_jobs }} ofertas top (score &ge; 65 o marcadas como interesante/aplicada/entrevista) y proyectos propuestos por IA para practicarlas y aprenderlas.
-      </p>
+{% set statuses = {'propuesto': 'propuesto', 'en_curso': 'en curso', 'completado': 'completado', 'descartado': 'descartado'} %}
+{% set levels = {'basico': 'Nivel básico', 'intermedio': 'Nivel intermedio', 'avanzado': 'Nivel avanzado'} %}
+<h1>Lo que te falta y cómo practicarlo</h1>
+<p class="measure mt-2 text-soft">Sale de {{ analyzed_jobs }} ofertas: las que tienen 65 de nota o más y las que marcaste como interesante, aplicada o entrevista.</p>
+{{ ui.notices(banner_message, gen_error) }}
+
+<div class="with-aside mt-8">
+  <section>
+    <h2>En cuántas ofertas te falta</h2>
+    {% if ranked_gaps %}
+    <ul>
+      {% for item in ranked_gaps[:10] %}{{ gap(item) }}{% endfor %}
+    </ul>
+    {% if ranked_gaps | length > 10 %}
+    <details>
+      <summary>Ver las otras {{ ranked_gaps | length - 10 }}</summary>
+      <ul>{% for item in ranked_gaps[10:] %}{{ gap(item) }}{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% else %}
+    <p class="measure">Aún no hay ofertas puntuadas suficientes. Puntúa las pendientes y aquí verás qué te piden más.</p>
+    <a href="/" class="btn mt-4">Ir a las ofertas</a>
+    {% endif %}
+  </section>
+
+  <form method="post" action="/gaps/projects/generate" id="project-gen-form" class="aside space-y-4">
+    <h2>Pide proyectos para practicar</h2>
+    <p class="text-soft">Marca en la lista lo que quieras priorizar. Si no marcas nada, la IA elige lo que más se repite.</p>
+    <label class="field"><span>Enfoque (opcional)</span>
+      <input type="text" id="custom_goal" name="custom_goal" placeholder="Por ejemplo, para un fin de semana" class="input" />
+    </label>
+    <div class="grid grid-cols-2 gap-3">
+      <label class="field"><span>Cuántos</span>
+        <select name="count" class="input">
+          <option value="1">1 proyecto</option>
+          <option value="3" selected>3 proyectos</option>
+          <option value="5">5 proyectos</option>
+        </select>
+      </label>
+      <label class="field"><span>Proveedor de IA</span>
+        <select name="provider_name" class="input">{{ ui.providers(default_provider, '') }}</select>
+      </label>
     </div>
-  </div>
-
-  {% if banner_message %}
-  <div class="bg-panel border border-emerald-800/60 text-emerald-200 text-sm rounded-lg px-4 py-3">
-    {{ banner_message }}
-  </div>
-  {% endif %}
-
-  {% if gen_error %}
-  <div class="bg-red-950/50 border border-red-800/60 text-red-300 text-sm rounded-lg px-4 py-3">
-    {{ gen_error }}
-  </div>
-  {% endif %}
-
-  <form method="post" action="/gaps/projects/generate" id="project-gen-form" class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-base font-semibold text-slate-100">Generar propuestas de proyectos con IA</h2>
-          <p class="text-xs text-slate-400 mt-0.5">
-            La IA cruza tu CV y proyectos actuales con tus gaps en ofertas top para proponerte proyectos prácticos nuevos. Opcionalmente marca abajo los gaps concretos que quieras priorizar.
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <select name="provider_name" aria-label="Proveedor de IA para propuestas" class="px-2.5 py-2 rounded-md text-sm bg-canvas border border-borderSubtle text-slate-200">
-            <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
-            <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI</option>
-            <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
-          </select>
-          <select name="count" aria-label="Número de proyectos a generar" class="px-2.5 py-2 rounded-md text-sm bg-canvas border border-borderSubtle text-slate-200">
-            <option value="3" selected>3 proyectos</option>
-            <option value="5">5 proyectos</option>
-            <option value="1">1 proyecto</option>
-          </select>
-          <button type="submit" id="project-gen-btn"
-                  class="px-4 py-2 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition">
-            Generar propuestas
-          </button>
-        </div>
-      </div>
-
-      <div>
-        <label for="custom_goal" class="block text-xs font-mono text-slate-400 mb-1">
-          Enfoque opcional (ej. "proyecto de fin de semana", "aplicado a agentes en producción", "sin coste de API")
-        </label>
-        <input type="text" id="custom_goal" name="custom_goal"
-               placeholder="Déjalo vacío para que la IA priorice automáticamente tus principales gaps..."
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-      </div>
+    <button type="submit" id="project-gen-btn" class="btn btn-main w-full">Proponer proyectos</button>
   </form>
-
-  <div class="grid lg:grid-cols-12 gap-6 items-start">
-      <section class="lg:col-span-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 font-mono">
-            Gaps en Ofertas Top ({{ ranked_gaps|length }})
-          </h2>
-          {% if ranked_gaps %}
-          <span class="text-[11px] text-slate-500">Marca para priorizar</span>
-          {% endif %}
-        </div>
-
-        <div class="bg-panel border border-borderSubtle rounded-lg divide-y divide-borderSubtle">
-          {% for item in ranked_gaps %}
-          <label class="p-3.5 flex items-start justify-between gap-3 hover:bg-panelHover cursor-pointer transition">
-            <div class="flex items-start gap-2.5 min-w-0">
-              <input type="checkbox" form="project-gen-form" name="focus_skills" value="{{ item.skill }}"
-                     class="mt-1 rounded border-slate-600 bg-canvas text-emerald-500 focus:ring-emerald-500" />
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-slate-100">{{ item.skill }}</div>
-                <div class="text-xs text-slate-400 mt-0.5 truncate" title="{{ item.jobs | join(' · ') }}">
-                  {{ item.jobs | join(" · ") }}
-                </div>
-              </div>
-            </div>
-            <span class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700 shrink-0">
-              {{ item.count }}x
-            </span>
-          </label>
-          {% else %}
-          <div class="p-6 text-center text-sm text-slate-400">
-            Todavía no hay suficientes ofertas puntuadas para calcular gaps.
-          </div>
-          {% endfor %}
-        </div>
-      </section>
-
-      <section class="lg:col-span-8 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 font-mono">
-            Propuestas de Proyectos ({{ proposals|length }})
-          </h2>
-
-          <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            <a href="/gaps"
-               class="px-2.5 py-1 rounded border transition {% if not status_filter %}bg-emerald-600/20 border-emerald-500/50 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">
-              Todas ({{ proposal_counts.all }})
-            </a>
-            {% for st in project_statuses %}
-            <a href="/gaps?status={{ st }}"
-               class="px-2.5 py-1 rounded border transition {% if status_filter == st %}bg-emerald-600/20 border-emerald-500/50 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">
-              {{ st.replace('_', ' ') }} ({{ proposal_counts[st] }})
-            </a>
-            {% endfor %}
-          </div>
-        </div>
-
-        {% for p in proposals %}
-        <article class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div>
-              <h3 class="text-lg font-semibold text-slate-100">{{ p.title }}</h3>
-              <div class="flex flex-wrap items-center gap-2 mt-1.5 text-xs font-mono">
-                <span class="px-2 py-0.5 rounded border
-                  {% if p.difficulty == 'basico' %}bg-emerald-950/60 border-emerald-800/60 text-emerald-300
-                  {% elif p.difficulty == 'avanzado' %}bg-rose-950/60 border-rose-800/60 text-rose-300
-                  {% else %}bg-amber-950/60 border-amber-800/60 text-amber-300{% endif %}">
-                  {{ p.difficulty }}
-                </span>
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-300">
-                  ~{{ p.estimated_hours }}h
-                </span>
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-400">
-                  via {{ p.provider }}
-                </span>
-                <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200">
-                  {{ p.status.replace('_', ' ') }}
-                </span>
-                {% set impact_n = proposal_impact_counts.get(p.id, 0) %}
-                {% if impact_n > 0 %}
-                <span class="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/60 text-emerald-300">
-                  Impacta en {{ impact_n }} oferta{% if impact_n != 1 %}s{% endif %}
-                </span>
-                {% endif %}
-              </div>
-            </div>
-          </div>
-
-          <p class="text-sm text-slate-300 leading-relaxed">{{ p.summary }}</p>
-
-          <div class="flex flex-wrap gap-4 text-xs">
-            {% if p.target_gaps %}
-            <div class="space-y-1">
-              <div class="font-mono text-[11px] uppercase text-rose-300">Gaps que cubre</div>
-              <div class="flex flex-wrap gap-1.5">
-                {% for g in p.target_gaps %}
-                <span class="px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800/50 text-rose-200">{{ g }}</span>
-                {% endfor %}
-              </div>
-            </div>
-            {% endif %}
-
-            {% if p.tech_stack %}
-            <div class="space-y-1">
-              <div class="font-mono text-[11px] uppercase text-emerald-300">Stack sugerido</div>
-              <div class="flex flex-wrap gap-1.5">
-                {% for t in p.tech_stack %}
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-200">{{ t }}</span>
-                {% endfor %}
-              </div>
-            </div>
-            {% endif %}
-          </div>
-
-          <div class="grid md:grid-cols-2 gap-4 text-sm">
-            <div class="bg-canvas border border-borderSubtle rounded p-3.5">
-              <h4 class="text-xs font-mono uppercase text-emerald-300 mb-2">Qué aprenderás y practicarás</h4>
-              <ul class="list-disc list-inside space-y-1 text-slate-300 text-xs leading-relaxed">
-                {% for item in p.learning_outcomes %}
-                <li>{{ item }}</li>
-                {% else %}
-                <li class="text-slate-500">Sin especificar</li>
-                {% endfor %}
-              </ul>
-            </div>
-
-            <div class="bg-canvas border border-borderSubtle rounded p-3.5">
-              <h4 class="text-xs font-mono uppercase text-slate-300 mb-2">Hitos paso a paso</h4>
-              <ol class="list-decimal list-inside space-y-1 text-slate-300 text-xs leading-relaxed">
-                {% for step in p.milestones %}
-                <li>{{ step }}</li>
-                {% else %}
-                <li class="text-slate-500">Sin especificar</li>
-                {% endfor %}
-              </ol>
-            </div>
-          </div>
-
-          {% if p.portfolio_pitch %}
-          <div class="text-xs text-slate-200 border-l-2 border-emerald-500 pl-3 py-1.5 bg-emerald-950/20 rounded-r">
-            <span class="font-mono uppercase text-[11px] text-emerald-300 block mb-0.5">Cómo destacarlo en tu CV / entrevistas</span>
-            {{ p.portfolio_pitch }}
-          </div>
-          {% endif %}
-
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderSubtle">
-            <form method="post" action="/gaps/projects/{{ p.id }}/status" class="flex items-center gap-2">
-              <select name="status" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-xs text-slate-200">
-                {% for st in project_statuses %}
-                <option value="{{ st }}" {% if p.status == st %}selected{% endif %}>{{ st.replace('_', ' ') }}</option>
-                {% endfor %}
-              </select>
-              <button type="submit" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition">
-                Guardar estado
-              </button>
-            </form>
-
-            <form method="post" action="/gaps/projects/{{ p.id }}/delete" data-confirm="¿Eliminar esta propuesta de proyecto?">
-              <button type="submit" class="px-2.5 py-1.5 rounded text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition">
-                Eliminar
-              </button>
-            </form>
-          </div>
-        </article>
-        {% else %}
-        <div class="bg-panel border border-borderSubtle rounded-lg p-8 text-center space-y-2">
-          <div class="text-sm text-slate-300 font-medium">Aún no has generado propuestas de proyectos personales.</div>
-          <p class="text-xs text-slate-400">
-            Pulsa <span class="text-emerald-300 font-medium">Generar propuestas</span> arriba para que la IA analice tu CV, tus proyectos actuales y los gaps de tus mejores ofertas.
-          </p>
-        </div>
-        {% endfor %}
-      </section>
-    </div>
 </div>
+
+<section class="mt-12">
+  <div class="flex flex-wrap items-baseline justify-between gap-x-8">
+    <h2>Proyectos propuestos</h2>
+    <nav aria-label="Filtrar proyectos" class="tabs">
+      <a href="/gaps" {% if not status_filter %}aria-current="page"{% endif %}>Todos ({{ proposal_counts.all }})</a>
+      {% for st in project_statuses %}
+      <a href="/gaps?status={{ st }}" {% if status_filter == st %}aria-current="page"{% endif %}>{{ statuses[st] | capitalize }} ({{ proposal_counts[st] }})</a>
+      {% endfor %}
+    </nav>
+  </div>
+
+  <div class="border-t-2 border-ink">
+  {% for p in proposals %}
+  {% set impact_n = proposal_impact_counts.get(p.id, 0) %}
+  <article class="with-aside border-b border-line py-6">
+    <div class="min-w-0">
+      <h3 class="break-words text-lg font-semibold">{{ p.title }}</h3>
+      <p class="text-soft">{{ levels.get(p.difficulty, p.difficulty) }}, unas {{ p.estimated_hours }} horas, {{ statuses.get(p.status, p.status) }}{% if impact_n %}. Te acerca a {{ impact_n }} oferta{{ '' if impact_n == 1 else 's' }}{% endif %}.</p>
+      <p class="measure mt-3 break-words">{{ p.summary }}</p>
+      <dl class="measure mt-3 break-words">
+        {% if p.target_gaps %}<div><dt class="inline text-soft">Practicas:</dt> <dd class="inline">{{ p.target_gaps | join(', ') }}</dd></div>{% endif %}
+        {% if p.tech_stack %}<div><dt class="inline text-soft">Con:</dt> <dd class="inline">{{ p.tech_stack | join(', ') }}</dd></div>{% endif %}
+      </dl>
+      <details class="mt-2">
+        <summary>Pasos y cómo contarlo</summary>
+        <div class="grid gap-x-10 gap-y-5 pt-2 sm:grid-cols-2">
+          <div>
+            <h4 class="mb-2 font-semibold">Pasos</h4>
+            {% if p.milestones %}<ol class="list-decimal space-y-2 pl-5">{% for step in p.milestones %}<li class="break-words">{{ step }}</li>{% endfor %}</ol>
+            {% else %}<p class="text-soft">Sin especificar.</p>{% endif %}
+          </div>
+          <div>
+            <h4 class="mb-2 font-semibold">Qué aprendes</h4>
+            {{ ui.bullets(p.learning_outcomes, 'Sin especificar.') }}
+          </div>
+          <p class="order-last text-sm text-soft sm:col-span-2">Propuesto con {{ p.provider | capitalize }}</p>
+          {% if p.portfolio_pitch %}
+          <div class="sm:col-span-2">
+            <h4 class="mb-2 font-semibold">Cómo contarlo en el CV o en una entrevista</h4>
+            <p class="measure break-words">{{ p.portfolio_pitch }}</p>
+          </div>
+          {% endif %}
+        </div>
+      </details>
+    </div>
+
+    <div class="aside flex flex-wrap items-end gap-3">
+      <form method="post" action="/gaps/projects/{{ p.id }}/status" class="flex grow items-end gap-1">
+        <label class="field grow"><span>Estado<span class="sr-only"> de {{ p.title }}</span></span>
+          <select name="status" class="input">
+            {% for st in project_statuses %}
+            <option value="{{ st }}" {% if p.status == st %}selected{% endif %}>{{ statuses[st] | capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="btn">Guardar</button>
+      </form>
+      <form method="post" action="/gaps/projects/{{ p.id }}/delete" data-confirm="¿Eliminar «{{ p.title }}»? No se puede deshacer.">
+        <button type="submit" class="btn btn-danger">Eliminar<span class="sr-only"> {{ p.title }}</span></button>
+      </form>
+    </div>
+  </article>
+  {% else %}
+  <p class="measure py-6">{% if status_filter %}No hay proyectos en este estado.{% else %}Aún no hay proyectos. Marca lo que quieras practicar y pulsa «Proponer proyectos».{% endif %}</p>
+  {% endfor %}
+  </div>
+</section>
 {% endblock %}
