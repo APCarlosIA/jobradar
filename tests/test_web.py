@@ -12,7 +12,7 @@ from jobradar.config import get_settings
 import jobradar.db as db_mod
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
-from jobradar.models import Job
+from jobradar.models import Job, SourceRun
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.web.app import create_app
@@ -813,4 +813,25 @@ def test_job_detail_explains_score_and_manual_error_keeps_input(tmp_path, monkey
         monkeypatch.setattr("jobradar.web.routes.build_manual_job", _fail)
         failed = client.post("/manual", data={"title": "", "company": "Acme", "description": "Texto largo"}).text
         assert "No se ha guardado la oferta" in failed and "Texto largo" in failed
+    get_settings.cache_clear()
+
+
+def test_dashboard_warns_only_about_failures_in_last_search(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'runs.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    now = datetime.now(UTC)
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            old = now - timedelta(days=2)
+            db.add(SourceRun(source_name="desactivada", started_at=old, status="error", error_message="x"))
+            db.add(SourceRun(source_name="recuperada", started_at=old, status="error", error_message="x"))
+            db.add(SourceRun(source_name="caida", started_at=now, status="error", error_message="x"))
+            db.add(SourceRun(source_name="recuperada", started_at=now, status="ok"))
+            db.add_all([SourceRun(source_name=f"fuente{i}", started_at=now, status="ok") for i in range(12)])
+            db.commit()
+        html = client.get("/").text
+        assert "No se pudo consultar caida" in html
+        assert "No se pudo consultar recuperada" not in html and "desactivada" not in html
     get_settings.cache_clear()

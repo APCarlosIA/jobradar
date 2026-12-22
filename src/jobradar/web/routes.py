@@ -259,10 +259,10 @@ def _baremo_context(jobs: list[Job]) -> dict:
 
 def _get_status_context(db: Session) -> dict:
     settings = get_settings()
-    latest_runs = select(func.max(SourceRun.id)).group_by(SourceRun.source_name)  # un fallo ya resuelto no se avisa
-    recent_runs = list(
-        db.scalars(select(SourceRun).where(SourceRun.id.in_(latest_runs)).order_by(desc(SourceRun.id)).limit(10)).all()
-    )
+    # Último resultado de cada fuente en la última búsqueda: ni fallos ya resueltos ni fuentes desactivadas
+    latest_runs = select(func.max(SourceRun.id)).group_by(SourceRun.source_name)
+    runs = db.scalars(select(SourceRun).where(SourceRun.id.in_(latest_runs)).order_by(desc(SourceRun.id))).all()
+    recent_runs = [r for r in runs if runs[0].started_at - r.started_at < timedelta(hours=1)]
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     usages = list(db.scalars(select(LlmUsage).where(LlmUsage.usage_date == today)).all())
     pending_count = (

@@ -147,7 +147,7 @@
 
   /* Nota desglosada en el detalle */
   .score { @apply grid gap-x-8 gap-y-4 sm:grid-cols-[auto_1fr]; }
-  .score .cell { @apply flex flex-col justify-end; }
+  .score .cell { @apply flex flex-col justify-end; min-width: 3.25rem; } /* cabe «Producto» aunque pese poco */
   .cell-label { @apply block text-sm text-soft; font-stretch: 75%; hyphens: auto; line-height: 1.2; }
 
   /* Contenido con columna de acciones: en móvil las acciones van tras el primer bloque */
@@ -160,7 +160,7 @@
     .with-aside > .aside { grid-column: 2; grid-row: 1; align-self: start; }
     .with-aside > .aside:not(:last-child) { grid-row: 1 / span 2; }
   }
-  .section { @apply grid gap-x-16 gap-y-4 border-t border-line py-8; }
+  .section { @apply grid gap-x-16 gap-y-4 py-8; }
   @media (min-width: 1024px) { .section { grid-template-columns: 18rem minmax(0, 1fr); } }
   .break-anywhere { overflow-wrap: anywhere; }
   html:has(.save-bar) { scroll-padding-bottom: 6rem; }

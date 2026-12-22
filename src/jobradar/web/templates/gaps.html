@@ -26,7 +26,7 @@
   <section>
     <h2>En cuántas ofertas te falta</h2>
     {% if ranked_gaps %}
-    <ul class="border-t-2 border-ink">
+    <ul>
       {% for item in ranked_gaps[:10] %}{{ gap(item) }}{% endfor %}
     </ul>
     {% if ranked_gaps | length > 10 %}

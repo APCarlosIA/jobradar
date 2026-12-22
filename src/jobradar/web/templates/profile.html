@@ -15,7 +15,7 @@
 
 {% block content %}
 <h1>Tu baremo y tu perfil</h1>
-<p class="measure mt-2 text-soft">Se guarda solo en este equipo, en la carpeta profile. Antes de enviar algo a la IA se ocultan tu nombre, tu contacto y tu dirección.</p>
+<p class="measure mt-2 text-soft">Se guarda en este equipo, en la carpeta profile.</p>
 {{ ui.notices(banner_message, error) }}
 
 <form method="post" action="/profile" enctype="multipart/form-data" class="mt-8">
@@ -81,7 +81,7 @@
   <section class="section">
     <div>
       <h2>Qué ve la IA</h2>
-      <p class="text-soft">Tu nombre se borra de los textos. La ciudad y el puesto sí se envían.</p>
+      <p class="text-soft">Recibe tu experiencia y lo que pongas en esta página, sueldos incluidos. Antes se ocultan tu nombre, tu contacto y tu dirección.</p>
     </div>
     <div class="min-w-0 space-y-4">
       <div class="grid gap-4 sm:grid-cols-3">

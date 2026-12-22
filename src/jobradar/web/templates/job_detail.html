@@ -19,7 +19,7 @@
 
 {{ ui.notices(banner_message, gen_error) }}
 
-<section aria-label="Nota" class="mt-8 border-t-2 border-ink pt-5">
+<section aria-label="Nota" class="mt-10">
   {% if prefs_error %}
   <p class="notice notice-error mb-4">No se puede leer profile/preferences.yaml, así que faltan los criterios de la nota. Corrige el archivo y recarga la página.</p>
   {% elif scores_outdated %}

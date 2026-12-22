@@ -30,7 +30,7 @@
   <section>
     <h2>Lo que más piden</h2>
     {% if report.top_skills %}
-    <ol class="border-t-2 border-ink pt-2">
+    <ol>
       {% for item in report.top_skills %}{{ ranked(item.skill, item.count, item.pct) }}{% endfor %}
     </ol>
     {% else %}
@@ -43,14 +43,14 @@
       <h2>Cuánto pagan al año</h2>
       {% set pay = [('Publicado en la oferta', report.salaries_published), ('Estimado por la IA', report.salaries_estimated)] %}
       {% set top = [report.salaries_published.p75, report.salaries_estimated.p75] | max %}
-      <div class="space-y-5 border-t-2 border-ink pt-4">
+      <div class="space-y-5">
         {% for label, s in pay %}
         <div>
           <p class="flex flex-wrap justify-between gap-x-4"><span>{{ label }} ({{ s.count }})</span>{% if s.count %}<span class="text-lg font-semibold">{{ eur(s.median) }}</span>{% endif %}</p>
           {% if s.count %}
           <svg class="bar" aria-hidden="true">
             <rect class="rest" width="100%" height="100%" />
-            <rect class="got" x="{{ (100 * s.p25 / top) | round(1) }}%" width="{{ [(100 * (s.p75 - s.p25) / top) | round(1), 1] | max }}%" height="100%" />
+            <rect class="got" x="{{ [(100 * s.p25 / top) | round(1), 99] | min }}%" width="{{ [(100 * (s.p75 - s.p25) / top) | round(1), 1] | max }}%" height="100%" />
             {% if s.p75 > s.p25 %}<rect class="mark" x="{{ (100 * s.median / top) | round(1) }}%" width="3" height="100%" />{% endif %}
           </svg>
           <p class="mt-1 text-sm text-soft">{% if s.p75 > s.p25 %}La mitad central paga entre {{ eur(s.p25) }} y {{ eur(s.p75) }}{% else %}Al menos la mitad paga {{ eur(s.median) }}{% endif %}</p>
@@ -65,7 +65,7 @@
 
     <section>
       <h2>Modalidad</h2>
-      <ul class="border-t-2 border-ink pt-2">
+      <ul>
         {% for key, label in [('remote', 'Remoto'), ('hybrid', 'Híbrido'), ('onsite', 'Presencial'), ('unknown', 'Sin indicar')] %}
         {% set item = report.modalities[key] %}
         {{ ranked(label, item.count, item.pct) }}
@@ -78,7 +78,7 @@
 <section class="mt-12">
   <h2>Qué fuentes te sirven</h2>
   {% if report.sources %}
-  <table class="w-full border-t-2 border-ink">
+  <table class="w-full">
     <thead>
       <tr class="border-b border-line text-sm text-soft">
         <th scope="col" class="py-2 pr-3 text-left font-normal">Fuente</th>

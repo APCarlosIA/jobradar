@@ -47,7 +47,6 @@
         document.getElementById('jobs-error').hidden = true;
       }
     });
-    // Aparte de afterRequest, que también salta cuando un filtro nuevo cancela la petición anterior
     ['htmx:sendError', 'htmx:responseError'].forEach((name) => {
       document.body.addEventListener(name, (ev) => {
         if (ev.detail.target && ev.detail.target.id === 'jobs-container') {
