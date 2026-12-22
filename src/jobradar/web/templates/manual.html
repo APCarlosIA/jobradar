@@ -4,45 +4,45 @@
 {% block content %}
 <div class="max-w-2xl mx-auto space-y-5">
   <div>
-    <h1 class="text-xl font-semibold text-slate-100">Añadir oferta manualmente</h1>
-    <p class="text-sm text-slate-400 mt-1">Pega una URL (respetando robots.txt) o el texto completo de la oferta.</p>
+    <h1 class="text-xl font-semibold text-ink">Añadir oferta manualmente</h1>
+    <p class="text-sm text-soft mt-1">Pega una URL (respetando robots.txt) o el texto completo de la oferta.</p>
   </div>
 
   {% if error %}
-  <div class="bg-red-950/60 border border-red-800 text-red-200 text-sm rounded p-3">{{ error }}</div>
+  <div class="bg-track border border-alert text-alert text-sm rounded p-3">{{ error }}</div>
   {% endif %}
 
-  <form method="post" action="/manual" class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
+  <form method="post" action="/manual" class="bg-board border border-line rounded p-5 space-y-4">
     <div class="grid sm:grid-cols-2 gap-4">
       <div>
-        <label for="manual-title" class="block text-xs font-mono text-slate-400 mb-1">Puesto *</label>
+        <label for="manual-title" class="block text-sm text-soft mb-1">Puesto *</label>
         <input id="manual-title" type="text" name="title" required placeholder="Ej. Applied AI Engineer"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+               class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
       </div>
       <div>
-        <label for="manual-company" class="block text-xs font-mono text-slate-400 mb-1">Empresa *</label>
+        <label for="manual-company" class="block text-sm text-soft mb-1">Empresa *</label>
         <input id="manual-company" type="text" name="company" required placeholder="Ej. Bending Spoons"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+               class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
       </div>
     </div>
     <div class="grid sm:grid-cols-2 gap-4">
       <div>
-        <label for="manual-location" class="block text-xs font-mono text-slate-400 mb-1">Ubicación</label>
+        <label for="manual-location" class="block text-sm text-soft mb-1">Ubicación</label>
         <input id="manual-location" type="text" name="location" value="Remote (EU)"
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+               class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
       </div>
       <div>
-        <label for="manual-url" class="block text-xs font-mono text-slate-400 mb-1">URL (opcional)</label>
+        <label for="manual-url" class="block text-sm text-soft mb-1">URL (opcional)</label>
         <input id="manual-url" type="url" name="url" placeholder="https://..."
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+               class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
       </div>
     </div>
     <div>
-      <label for="manual-description" class="block text-xs font-mono text-slate-400 mb-1">Descripción (opcional si pones URL)</label>
+      <label for="manual-description" class="block text-sm text-soft mb-1">Descripción (opcional si pones URL)</label>
       <textarea id="manual-description" name="description" rows="6" placeholder="Pega aquí los requisitos y responsabilidades..."
-                class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200"></textarea>
+                class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink"></textarea>
     </div>
-    <button type="submit" class="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-slate-950">
+    <button type="submit" class="px-4 py-2 rounded bg-ink hover:bg-chalk text-sm font-medium text-deep">
       Guardar oferta
     </button>
   </form>

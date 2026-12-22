@@ -1,38 +1,29 @@
 <!DOCTYPE html>
-<html lang="es" class="dark">
+<html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}Job Radar{% endblock %}</title>
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "selfRequestsOnly": true}' />
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "selfRequestsOnly": true, "historyCacheSize": 0}' />
   <link rel="stylesheet" href="/static/tailwind.css" />
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
-<body class="bg-canvas text-slate-200 min-h-screen antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
-  <header class="border-b border-borderSubtle bg-panel/80 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-      <div class="flex items-center gap-6">
-        <a href="/" class="flex items-center gap-2.5 font-semibold tracking-tight text-slate-100">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]"></span>
-          <span>Job Radar</span>
-          <span class="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">local</span>
-        </a>
-        <nav class="flex items-center gap-1 text-sm">
-          <a href="/" class="px-3 py-1.5 rounded-md hover:bg-slate-800/70 text-slate-300 hover:text-white transition">Ofertas</a>
-          <a href="/gaps" class="px-3 py-1.5 rounded-md hover:bg-slate-800/70 text-slate-300 hover:text-white transition">Gaps y Proyectos</a>
-          <a href="/market" class="px-3 py-1.5 rounded-md hover:bg-slate-800/70 text-slate-300 hover:text-white transition">Mercado</a>
-          <a href="/manual" class="px-3 py-1.5 rounded-md hover:bg-slate-800/70 text-slate-300 hover:text-white transition">+ Añadir oferta</a>
-          <a href="/profile" class="px-3 py-1.5 rounded-md hover:bg-slate-800/70 text-slate-300 hover:text-white transition">Perfil</a>
-        </nav>
-      </div>
-      <div class="text-xs font-mono text-slate-400">
-        127.0.0.1:{{ get_app_port() }}
-      </div>
+<body>
+  {% set path = request.url.path %}
+  <header class="topbar">
+    <div class="page">
+      <a href="/" class="font-bold">Job Radar</a>
+      <nav aria-label="Principal">
+        {% for href, label in [("/", "Ofertas"), ("/gaps", "Gaps y proyectos"), ("/market", "Mercado"), ("/profile", "Perfil")] %}
+        <a href="{{ href }}" {% if path == href %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <a href="/manual" class="ml-auto" {% if path == "/manual" %}aria-current="page"{% endif %}>Añadir oferta</a>
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+  <main class="page pb-16 pt-8">
     {% block content %}{% endblock %}
   </main>
 </body>

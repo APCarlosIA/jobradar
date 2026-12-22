@@ -5,38 +5,38 @@
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div>
-      <h1 class="text-xl font-semibold text-slate-100">Perfil y Preferencias (100 % local)</h1>
-      <p class="text-sm text-slate-400 mt-0.5">
-        Tus archivos se guardan únicamente en <span class="font-mono text-xs text-slate-300">profile/</span> (git-ignorado) y se anonimizan antes de enviarse a cualquier LLM.
+      <h1 class="text-xl font-semibold text-ink">Perfil y Preferencias (100 % local)</h1>
+      <p class="text-sm text-soft mt-0.5">
+        Tus archivos se guardan únicamente en <span class=" text-sm text-ink">profile/</span> (git-ignorado) y se anonimizan antes de enviarse a cualquier LLM.
       </p>
     </div>
-    <a href="/" class="text-sm text-slate-400 hover:text-slate-200">&larr; Volver al radar</a>
+    <a href="/" class="text-sm text-soft hover:text-ink">&larr; Volver al radar</a>
   </div>
 
   {% if banner_message %}
-  <div class="bg-panel border border-emerald-800/60 text-emerald-200 text-sm rounded-lg px-4 py-3">
+  <div class="bg-board border border-edge text-ink text-sm rounded px-4 py-3">
     {{ banner_message }}
   </div>
   {% endif %}
 
   {% if error %}
-  <div class="bg-red-950/50 border border-red-800/60 text-red-200 text-sm rounded-lg px-4 py-3">
+  <div class="bg-track border border-alert text-alert text-sm rounded px-4 py-3">
     {{ error }}
   </div>
   {% endif %}
 
   {% if summary_preview %}
-  <div class="bg-panel border border-borderSubtle rounded-lg p-4 text-sm space-y-2">
+  <div class="bg-board border border-line rounded p-4 text-sm space-y-2">
     <div class="flex items-center justify-between">
-      <h2 class="font-semibold text-emerald-300">Resumen anonimizado activo</h2>
-      <span class="font-mono text-xs text-slate-400">hash: {{ summary_preview.profile_hash }}</span>
+      <h2 class="font-semibold text-ink">Resumen anonimizado activo</h2>
+      <span class=" text-sm text-soft">hash: {{ summary_preview.profile_hash }}</span>
     </div>
-    <p class="text-slate-300">
-      <span class="text-slate-400">Seniority:</span> {{ summary_preview.seniority }} ·
-      <span class="text-slate-400">Ubicación:</span> {{ summary_preview.location }}
+    <p class="text-ink">
+      <span class="text-soft">Seniority:</span> {{ summary_preview.seniority }} ·
+      <span class="text-soft">Ubicación:</span> {{ summary_preview.location }}
     </p>
-    <p class="text-slate-300">
-      <span class="text-slate-400">Skills detectadas ({{ summary_preview.skills|length }}):</span>
+    <p class="text-ink">
+      <span class="text-soft">Skills detectadas ({{ summary_preview.skills|length }}):</span>
       {{ summary_preview.skills|join(', ') or 'Ninguna detectada aún' }}
     </p>
   </div>
@@ -44,31 +44,31 @@
 
   <form method="post" action="/profile" enctype="multipart/form-data" class="space-y-6">
     <div class="grid md:grid-cols-2 gap-6">
-      <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-        <h2 class="text-base font-semibold text-slate-100">Objetivo y Ubicación</h2>
+      <section class="bg-board border border-line rounded p-5 space-y-4">
+        <h2 class="text-base font-semibold text-ink">Objetivo y Ubicación</h2>
 
         <div>
-          <label for="seniority" class="block text-xs font-mono text-slate-400 mb-1">Seniority real</label>
+          <label for="seniority" class="block text-sm text-soft mb-1">Seniority real</label>
           <input id="seniority" type="text" name="seniority" value="{{ prefs.seniority }}"
-                 class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
         </div>
 
         <div>
-          <label for="target_roles" class="block text-xs font-mono text-slate-400 mb-1">Roles objetivo (separados por coma)</label>
+          <label for="target_roles" class="block text-sm text-soft mb-1">Roles objetivo (separados por coma)</label>
           <input id="target_roles" type="text" name="target_roles" value="{{ prefs.target_roles|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="country" class="block text-xs font-mono text-slate-400 mb-1">País</label>
+            <label for="country" class="block text-sm text-soft mb-1">País</label>
             <input id="country" type="text" name="country" value="{{ prefs.locations.country }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="remote_min_preference" class="block text-xs font-mono text-slate-400 mb-1">Modalidad mínima</label>
+            <label for="remote_min_preference" class="block text-sm text-soft mb-1">Modalidad mínima</label>
             <select id="remote_min_preference" name="remote_min_preference"
-                    class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+                    class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">
               <option value="remote" {% if prefs.locations.remote_min_preference == 'remote' %}selected{% endif %}>Solo remoto</option>
               <option value="hybrid" {% if prefs.locations.remote_min_preference == 'hybrid' %}selected{% endif %}>Híbrido o remoto</option>
               <option value="onsite" {% if prefs.locations.remote_min_preference == 'onsite' %}selected{% endif %}>Presencial, híbrido o remoto</option>
@@ -77,148 +77,148 @@
         </div>
 
         <div>
-          <label for="allowed_cities" class="block text-xs font-mono text-slate-400 mb-1">Ciudades válidas (presencial/híbrido, separadas por coma)</label>
+          <label for="allowed_cities" class="block text-sm text-soft mb-1">Ciudades válidas (presencial/híbrido, separadas por coma)</label>
           <input id="allowed_cities" type="text" name="allowed_cities" value="{{ prefs.locations.allowed_cities|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
         </div>
 
-        <div class="flex flex-wrap gap-4 text-sm text-slate-300">
+        <div class="flex flex-wrap gap-4 text-sm text-ink">
           <label class="inline-flex items-center gap-2">
-            <input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} class="rounded bg-canvas border-slate-700" />
+            <input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} class="rounded bg-deep border-edge" />
             <span>Remoto en país local</span>
           </label>
           <label class="inline-flex items-center gap-2">
-            <input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} class="rounded bg-canvas border-slate-700" />
+            <input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} class="rounded bg-deep border-edge" />
             <span>Remoto UE</span>
           </label>
         </div>
 
-        <div class="grid grid-cols-3 gap-3 pt-2 border-t border-borderSubtle">
+        <div class="grid grid-cols-3 gap-3 pt-2 border-t border-line">
           <div>
-            <label for="current_gross_eur" class="block text-xs font-mono text-slate-400 mb-1">Salario actual (€)</label>
+            <label for="current_gross_eur" class="block text-sm text-soft mb-1">Salario actual (€)</label>
             <input id="current_gross_eur" type="number" name="current_gross_eur" value="{{ prefs.salary.current_gross_eur }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="min_target_gross_eur" class="block text-xs font-mono text-slate-400 mb-1">Mínimo objetivo (€)</label>
+            <label for="min_target_gross_eur" class="block text-sm text-soft mb-1">Mínimo objetivo (€)</label>
             <input id="min_target_gross_eur" type="number" name="min_target_gross_eur" value="{{ prefs.salary.min_target_gross_eur }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="three_year_goal_eur" class="block text-xs font-mono text-slate-400 mb-1">Meta 3 años (€)</label>
+            <label for="three_year_goal_eur" class="block text-sm text-soft mb-1">Meta 3 años (€)</label>
             <input id="three_year_goal_eur" type="number" name="three_year_goal_eur" value="{{ prefs.salary.three_year_goal_eur }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
         </div>
       </section>
 
-      <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-        <h2 class="text-base font-semibold text-slate-100">Pesos (deben sumar 100), Stack y Privacidad</h2>
+      <section class="bg-board border border-line rounded p-5 space-y-4">
+        <h2 class="text-base font-semibold text-ink">Pesos (deben sumar 100), Stack y Privacidad</h2>
 
         <div class="grid grid-cols-5 gap-2">
           <div>
-            <label for="w_encaje_tecnico" class="block text-[11px] font-mono text-slate-400 mb-1">Encaje</label>
+            <label for="w_encaje_tecnico" class="block text-sm text-soft mb-1">Encaje</label>
             <input id="w_encaje_tecnico" type="number" min="0" max="100" name="w_encaje_tecnico" value="{{ prefs.weights.encaje_tecnico }}"
-                   class="w-full px-2 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="w_codigo_agentes" class="block text-[11px] font-mono text-slate-400 mb-1">Código</label>
+            <label for="w_codigo_agentes" class="block text-sm text-soft mb-1">Código</label>
             <input id="w_codigo_agentes" type="number" min="0" max="100" name="w_codigo_agentes" value="{{ prefs.weights.codigo_agentes }}"
-                   class="w-full px-2 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="w_salario_vs_actual" class="block text-[11px] font-mono text-slate-400 mb-1">Salario</label>
+            <label for="w_salario_vs_actual" class="block text-sm text-soft mb-1">Salario</label>
             <input id="w_salario_vs_actual" type="number" min="0" max="100" name="w_salario_vs_actual" value="{{ prefs.weights.salario_vs_actual }}"
-                   class="w-full px-2 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="w_remoto_flexibilidad" class="block text-[11px] font-mono text-slate-400 mb-1">Remoto</label>
+            <label for="w_remoto_flexibilidad" class="block text-sm text-soft mb-1">Remoto</label>
             <input id="w_remoto_flexibilidad" type="number" min="0" max="100" name="w_remoto_flexibilidad" value="{{ prefs.weights.remoto_flexibilidad }}"
-                   class="w-full px-2 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="w_crecimiento_producto" class="block text-[11px] font-mono text-slate-400 mb-1">Producto</label>
+            <label for="w_crecimiento_producto" class="block text-sm text-soft mb-1">Producto</label>
             <input id="w_crecimiento_producto" type="number" min="0" max="100" name="w_crecimiento_producto" value="{{ prefs.weights.crecimiento_producto }}"
-                   class="w-full px-2 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
         </div>
 
         <div>
-          <label for="want_more" class="block text-xs font-mono text-slate-400 mb-1">Tecnologías que quieres MÁS (coma)</label>
+          <label for="want_more" class="block text-sm text-soft mb-1">Tecnologías que quieres MÁS (coma)</label>
           <input id="want_more" type="text" name="want_more" value="{{ prefs.technologies.want_more|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
         </div>
 
         <div>
-          <label for="want_less" class="block text-xs font-mono text-slate-400 mb-1">Tecnologías que quieres EVITAR (coma)</label>
+          <label for="want_less" class="block text-sm text-soft mb-1">Tecnologías que quieres EVITAR (coma)</label>
           <input id="want_less" type="text" name="want_less" value="{{ prefs.technologies.want_less|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="favorite_companies" class="block text-xs font-mono text-slate-400 mb-1">Empresas favoritas (coma)</label>
+            <label for="favorite_companies" class="block text-sm text-soft mb-1">Empresas favoritas (coma)</label>
             <input id="favorite_companies" type="text" name="favorite_companies" value="{{ prefs.favorite_companies|join(', ') }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="dealbreakers" class="block text-xs font-mono text-slate-400 mb-1">Dealbreakers (coma)</label>
+            <label for="dealbreakers" class="block text-sm text-soft mb-1">Dealbreakers (coma)</label>
             <input id="dealbreakers" type="text" name="dealbreakers" value="{{ prefs.dealbreakers|join(', ') }}"
-                   class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-borderSubtle">
+        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-line">
           <div>
-            <label for="candidate_name" class="block text-[11px] font-mono text-slate-400 mb-1">Nombre a ocultar (PII)</label>
+            <label for="candidate_name" class="block text-sm text-soft mb-1">Nombre a ocultar (PII)</label>
             <input id="candidate_name" type="text" name="candidate_name" value="{{ prefs.anonymize.candidate_name }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="keep_city" class="block text-[11px] font-mono text-slate-400 mb-1">Ciudad visible</label>
+            <label for="keep_city" class="block text-sm text-soft mb-1">Ciudad visible</label>
             <input id="keep_city" type="text" name="keep_city" value="{{ prefs.anonymize.keep_city }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
           <div>
-            <label for="keep_current_role" class="block text-[11px] font-mono text-slate-400 mb-1">Puesto actual</label>
+            <label for="keep_current_role" class="block text-sm text-soft mb-1">Puesto actual</label>
             <input id="keep_current_role" type="text" name="keep_current_role" value="{{ prefs.anonymize.keep_current_role }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200" />
+                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
           </div>
         </div>
       </section>
     </div>
 
-    <section class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-      <h2 class="text-base font-semibold text-slate-100">Documentos del perfil (CV, LinkedIn, Proyectos)</h2>
+    <section class="bg-board border border-line rounded p-5 space-y-4">
+      <h2 class="text-base font-semibold text-ink">Documentos del perfil (CV, LinkedIn, Proyectos)</h2>
 
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label for="cv_file" class="block text-xs font-mono text-slate-400 mb-1">
+          <label for="cv_file" class="block text-sm text-soft mb-1">
             Subir CV (.pdf, .md o .txt — máx. 5 MB)
-            {% if has_cv_pdf %}<span class="text-emerald-400 ml-1">[cv.pdf activo]</span>{% endif %}
+            {% if has_cv_pdf %}<span class="text-ink ml-1">[cv.pdf activo]</span>{% endif %}
           </label>
           <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt"
-                 class="w-full text-sm text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700" />
+                 class="w-full text-sm text-ink file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-track file:text-ink hover:file:bg-track" />
         </div>
         <div>
-          <label for="cv_text" class="block text-xs font-mono text-slate-400 mb-1">O pegar CV en Markdown (guarda cv.md)</label>
-          <textarea id="cv_text" name="cv_text" rows="3" class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">{{ cv_md_text }}</textarea>
+          <label for="cv_text" class="block text-sm text-soft mb-1">O pegar CV en Markdown (guarda cv.md)</label>
+          <textarea id="cv_text" name="cv_text" rows="3" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ cv_md_text }}</textarea>
         </div>
       </div>
 
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label for="linkedin_text" class="block text-xs font-mono text-slate-400 mb-1">LinkedIn (guarda linkedin.md)</label>
-          <textarea id="linkedin_text" name="linkedin_text" rows="4" class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">{{ linkedin_text }}</textarea>
+          <label for="linkedin_text" class="block text-sm text-soft mb-1">LinkedIn (guarda linkedin.md)</label>
+          <textarea id="linkedin_text" name="linkedin_text" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ linkedin_text }}</textarea>
         </div>
         <div>
-          <label for="projects_text" class="block text-xs font-mono text-slate-400 mb-1">Proyectos y GitHub (guarda projects.md)</label>
-          <textarea id="projects_text" name="projects_text" rows="4" class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">{{ projects_text }}</textarea>
+          <label for="projects_text" class="block text-sm text-soft mb-1">Proyectos y GitHub (guarda projects.md)</label>
+          <textarea id="projects_text" name="projects_text" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ projects_text }}</textarea>
         </div>
       </div>
 
       <div class="flex justify-end">
-        <button type="submit" class="px-4 py-2 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition">
+        <button type="submit" class="px-4 py-2 rounded text-sm font-medium bg-ink hover:bg-chalk text-deep transition">
           Guardar perfil y reconstruir resumen anonimizado
         </button>
       </div>

@@ -5,92 +5,92 @@
 <div class="space-y-6">
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div>
-      <h1 class="text-xl font-semibold text-slate-100">Gaps y Proyectos Personales</h1>
-      <p class="text-sm text-slate-400 mt-1">
+      <h1 class="text-xl font-semibold text-ink">Gaps y Proyectos Personales</h1>
+      <p class="text-sm text-soft mt-1">
         Skills que más se repiten como faltantes en {{ analyzed_jobs }} ofertas top (score &ge; 65 o marcadas como interesante/aplicada/entrevista) y proyectos propuestos por IA para practicarlas y aprenderlas.
       </p>
     </div>
   </div>
 
   {% if banner_message %}
-  <div class="bg-panel border border-emerald-800/60 text-emerald-200 text-sm rounded-lg px-4 py-3">
+  <div class="bg-board border border-edge text-ink text-sm rounded px-4 py-3">
     {{ banner_message }}
   </div>
   {% endif %}
 
   {% if gen_error %}
-  <div class="bg-red-950/50 border border-red-800/60 text-red-300 text-sm rounded-lg px-4 py-3">
+  <div class="bg-track border border-alert text-alert text-sm rounded px-4 py-3">
     {{ gen_error }}
   </div>
   {% endif %}
 
-  <form method="post" action="/gaps/projects/generate" id="project-gen-form" class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
+  <form method="post" action="/gaps/projects/generate" id="project-gen-form" class="bg-board border border-line rounded p-5 space-y-4">
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 class="text-base font-semibold text-slate-100">Generar propuestas de proyectos con IA</h2>
-          <p class="text-xs text-slate-400 mt-0.5">
+          <h2 class="text-base font-semibold text-ink">Generar propuestas de proyectos con IA</h2>
+          <p class="text-sm text-soft mt-0.5">
             La IA cruza tu CV y proyectos actuales con tus gaps en ofertas top para proponerte proyectos prácticos nuevos. Opcionalmente marca abajo los gaps concretos que quieras priorizar.
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <select name="provider_name" aria-label="Proveedor de IA para propuestas" class="px-2.5 py-2 rounded-md text-sm bg-canvas border border-borderSubtle text-slate-200">
+          <select name="provider_name" aria-label="Proveedor de IA para propuestas" class="px-2.5 py-2 rounded text-sm bg-deep border border-edge text-ink">
             <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
             <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI</option>
             <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
           </select>
-          <select name="count" aria-label="Número de proyectos a generar" class="px-2.5 py-2 rounded-md text-sm bg-canvas border border-borderSubtle text-slate-200">
+          <select name="count" aria-label="Número de proyectos a generar" class="px-2.5 py-2 rounded text-sm bg-deep border border-edge text-ink">
             <option value="3" selected>3 proyectos</option>
             <option value="5">5 proyectos</option>
             <option value="1">1 proyecto</option>
           </select>
           <button type="submit" id="project-gen-btn"
-                  class="px-4 py-2 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition">
+                  class="px-4 py-2 rounded text-sm font-medium bg-ink hover:bg-chalk text-deep transition">
             Generar propuestas
           </button>
         </div>
       </div>
 
       <div>
-        <label for="custom_goal" class="block text-xs font-mono text-slate-400 mb-1">
+        <label for="custom_goal" class="block text-sm text-soft mb-1">
           Enfoque opcional (ej. "proyecto de fin de semana", "aplicado a agentes en producción", "sin coste de API")
         </label>
         <input type="text" id="custom_goal" name="custom_goal"
                placeholder="Déjalo vacío para que la IA priorice automáticamente tus principales gaps..."
-               class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+               class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink " />
       </div>
   </form>
 
   <div class="grid lg:grid-cols-12 gap-6 items-start">
       <section class="lg:col-span-4 space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 font-mono">
+          <h2 class="text-sm font-semibold text-soft">
             Gaps en Ofertas Top ({{ ranked_gaps|length }})
           </h2>
           {% if ranked_gaps %}
-          <span class="text-[11px] text-slate-500">Marca para priorizar</span>
+          <span class="text-sm text-soft">Marca para priorizar</span>
           {% endif %}
         </div>
 
-        <div class="bg-panel border border-borderSubtle rounded-lg divide-y divide-borderSubtle">
+        <div class="bg-board border border-line rounded divide-y divide-line">
           {% for item in ranked_gaps %}
-          <label class="p-3.5 flex items-start justify-between gap-3 hover:bg-panelHover cursor-pointer transition">
+          <label class="p-3.5 flex items-start justify-between gap-3 hover:bg-track cursor-pointer transition">
             <div class="flex items-start gap-2.5 min-w-0">
               <input type="checkbox" form="project-gen-form" name="focus_skills" value="{{ item.skill }}"
-                     class="mt-1 rounded border-slate-600 bg-canvas text-emerald-500 focus:ring-emerald-500" />
+                     class="mt-1 rounded border-edge bg-deep text-ink " />
               <div class="min-w-0">
-                <div class="text-sm font-medium text-slate-100">{{ item.skill }}</div>
-                <div class="text-xs text-slate-400 mt-0.5 truncate" title="{{ item.jobs | join(' · ') }}">
+                <div class="text-sm font-medium text-ink">{{ item.skill }}</div>
+                <div class="text-sm text-soft mt-0.5 truncate" title="{{ item.jobs | join(' · ') }}">
                   {{ item.jobs | join(" · ") }}
                 </div>
               </div>
             </div>
-            <span class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700 shrink-0">
+            <span class=" text-sm px-2 py-0.5 rounded bg-track text-ink border border-edge shrink-0">
               {{ item.count }}x
             </span>
           </label>
           {% else %}
-          <div class="p-6 text-center text-sm text-slate-400">
+          <div class="p-6 text-center text-sm text-soft">
             Todavía no hay suficientes ofertas puntuadas para calcular gaps.
           </div>
           {% endfor %}
@@ -99,18 +99,18 @@
 
       <section class="lg:col-span-8 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 font-mono">
+          <h2 class="text-sm font-semibold text-soft">
             Propuestas de Proyectos ({{ proposals|length }})
           </h2>
 
-          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5 text-sm">
             <a href="/gaps"
-               class="px-2.5 py-1 rounded border transition {% if not status_filter %}bg-emerald-600/20 border-emerald-500/50 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">
+               class="px-2.5 py-1 rounded border transition {% if not status_filter %}bg-track border-edge text-ink{% else %}bg-board border-line text-soft hover:text-ink{% endif %}">
               Todas ({{ proposal_counts.all }})
             </a>
             {% for st in project_statuses %}
             <a href="/gaps?status={{ st }}"
-               class="px-2.5 py-1 rounded border transition {% if status_filter == st %}bg-emerald-600/20 border-emerald-500/50 text-emerald-200{% else %}bg-panel border-borderSubtle text-slate-400 hover:text-slate-200{% endif %}">
+               class="px-2.5 py-1 rounded border transition {% if status_filter == st %}bg-track border-edge text-ink{% else %}bg-board border-line text-soft hover:text-ink{% endif %}">
               {{ st.replace('_', ' ') }} ({{ proposal_counts[st] }})
             </a>
             {% endfor %}
@@ -118,29 +118,29 @@
         </div>
 
         {% for p in proposals %}
-        <article class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
+        <article class="bg-board border border-line rounded p-5 space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
-              <h3 class="text-lg font-semibold text-slate-100">{{ p.title }}</h3>
-              <div class="flex flex-wrap items-center gap-2 mt-1.5 text-xs font-mono">
+              <h3 class="text-lg font-semibold text-ink">{{ p.title }}</h3>
+              <div class="flex flex-wrap items-center gap-2 mt-1.5 text-sm">
                 <span class="px-2 py-0.5 rounded border
-                  {% if p.difficulty == 'basico' %}bg-emerald-950/60 border-emerald-800/60 text-emerald-300
-                  {% elif p.difficulty == 'avanzado' %}bg-rose-950/60 border-rose-800/60 text-rose-300
-                  {% else %}bg-amber-950/60 border-amber-800/60 text-amber-300{% endif %}">
+                  {% if p.difficulty == 'basico' %}bg-track border-edge text-ink
+                  {% elif p.difficulty == 'avanzado' %}bg-track border-alert text-alert
+                  {% else %}bg-track border-chalk text-chalk{% endif %}">
                   {{ p.difficulty }}
                 </span>
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-300">
+                <span class="px-2 py-0.5 rounded bg-deep border border-edge text-ink">
                   ~{{ p.estimated_hours }}h
                 </span>
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-400">
+                <span class="px-2 py-0.5 rounded bg-deep border border-edge text-soft">
                   via {{ p.provider }}
                 </span>
-                <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200">
+                <span class="px-2 py-0.5 rounded bg-track border border-edge text-ink">
                   {{ p.status.replace('_', ' ') }}
                 </span>
                 {% set impact_n = proposal_impact_counts.get(p.id, 0) %}
                 {% if impact_n > 0 %}
-                <span class="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/60 text-emerald-300">
+                <span class="px-2 py-0.5 rounded bg-track border border-edge text-ink">
                   Impacta en {{ impact_n }} oferta{% if impact_n != 1 %}s{% endif %}
                 </span>
                 {% endif %}
@@ -148,15 +148,15 @@
             </div>
           </div>
 
-          <p class="text-sm text-slate-300 leading-relaxed">{{ p.summary }}</p>
+          <p class="text-sm text-ink leading-relaxed">{{ p.summary }}</p>
 
-          <div class="flex flex-wrap gap-4 text-xs">
+          <div class="flex flex-wrap gap-4 text-sm">
             {% if p.target_gaps %}
             <div class="space-y-1">
-              <div class="font-mono text-[11px] uppercase text-rose-300">Gaps que cubre</div>
+              <div class=" text-sm text-alert">Gaps que cubre</div>
               <div class="flex flex-wrap gap-1.5">
                 {% for g in p.target_gaps %}
-                <span class="px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800/50 text-rose-200">{{ g }}</span>
+                <span class="px-2 py-0.5 rounded bg-track border border-alert text-alert">{{ g }}</span>
                 {% endfor %}
               </div>
             </div>
@@ -164,10 +164,10 @@
 
             {% if p.tech_stack %}
             <div class="space-y-1">
-              <div class="font-mono text-[11px] uppercase text-emerald-300">Stack sugerido</div>
+              <div class=" text-sm text-ink">Stack sugerido</div>
               <div class="flex flex-wrap gap-1.5">
                 {% for t in p.tech_stack %}
-                <span class="px-2 py-0.5 rounded bg-canvas border border-borderSubtle text-slate-200">{{ t }}</span>
+                <span class="px-2 py-0.5 rounded bg-deep border border-edge text-ink">{{ t }}</span>
                 {% endfor %}
               </div>
             </div>
@@ -175,60 +175,60 @@
           </div>
 
           <div class="grid md:grid-cols-2 gap-4 text-sm">
-            <div class="bg-canvas border border-borderSubtle rounded p-3.5">
-              <h4 class="text-xs font-mono uppercase text-emerald-300 mb-2">Qué aprenderás y practicarás</h4>
-              <ul class="list-disc list-inside space-y-1 text-slate-300 text-xs leading-relaxed">
+            <div class="bg-deep border border-edge rounded p-3.5">
+              <h4 class="text-sm text-ink mb-2">Qué aprenderás y practicarás</h4>
+              <ul class="list-disc list-inside space-y-1 text-ink text-sm leading-relaxed">
                 {% for item in p.learning_outcomes %}
                 <li>{{ item }}</li>
                 {% else %}
-                <li class="text-slate-500">Sin especificar</li>
+                <li class="text-soft">Sin especificar</li>
                 {% endfor %}
               </ul>
             </div>
 
-            <div class="bg-canvas border border-borderSubtle rounded p-3.5">
-              <h4 class="text-xs font-mono uppercase text-slate-300 mb-2">Hitos paso a paso</h4>
-              <ol class="list-decimal list-inside space-y-1 text-slate-300 text-xs leading-relaxed">
+            <div class="bg-deep border border-edge rounded p-3.5">
+              <h4 class="text-sm text-ink mb-2">Hitos paso a paso</h4>
+              <ol class="list-decimal list-inside space-y-1 text-ink text-sm leading-relaxed">
                 {% for step in p.milestones %}
                 <li>{{ step }}</li>
                 {% else %}
-                <li class="text-slate-500">Sin especificar</li>
+                <li class="text-soft">Sin especificar</li>
                 {% endfor %}
               </ol>
             </div>
           </div>
 
           {% if p.portfolio_pitch %}
-          <div class="text-xs text-slate-200 border-l-2 border-emerald-500 pl-3 py-1.5 bg-emerald-950/20 rounded-r">
-            <span class="font-mono uppercase text-[11px] text-emerald-300 block mb-0.5">Cómo destacarlo en tu CV / entrevistas</span>
+          <div class="text-sm text-ink border-l-2 border-edge pl-3 py-1.5 bg-track rounded-r">
+            <span class=" text-sm text-ink block mb-0.5">Cómo destacarlo en tu CV / entrevistas</span>
             {{ p.portfolio_pitch }}
           </div>
           {% endif %}
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderSubtle">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
             <form method="post" action="/gaps/projects/{{ p.id }}/status" class="flex items-center gap-2">
-              <select name="status" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-xs text-slate-200">
+              <select name="status" class="px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink">
                 {% for st in project_statuses %}
                 <option value="{{ st }}" {% if p.status == st %}selected{% endif %}>{{ st.replace('_', ' ') }}</option>
                 {% endfor %}
               </select>
-              <button type="submit" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition">
+              <button type="submit" class="px-3 py-1.5 rounded bg-track hover:bg-line text-sm text-ink border border-edge transition">
                 Guardar estado
               </button>
             </form>
 
             <form method="post" action="/gaps/projects/{{ p.id }}/delete" data-confirm="¿Eliminar esta propuesta de proyecto?">
-              <button type="submit" class="px-2.5 py-1.5 rounded text-xs text-slate-400 hover:text-rose-300 hover:bg-rose-950/40 border border-transparent hover:border-rose-800/50 transition">
+              <button type="submit" class="px-2.5 py-1.5 rounded text-sm text-soft hover:text-alert hover:bg-track border border-transparent hover:border-alert transition">
                 Eliminar
               </button>
             </form>
           </div>
         </article>
         {% else %}
-        <div class="bg-panel border border-borderSubtle rounded-lg p-8 text-center space-y-2">
-          <div class="text-sm text-slate-300 font-medium">Aún no has generado propuestas de proyectos personales.</div>
-          <p class="text-xs text-slate-400">
-            Pulsa <span class="text-emerald-300 font-medium">Generar propuestas</span> arriba para que la IA analice tu CV, tus proyectos actuales y los gaps de tus mejores ofertas.
+        <div class="bg-board border border-line rounded p-8 text-center space-y-2">
+          <div class="text-sm text-ink font-medium">Aún no has generado propuestas de proyectos personales.</div>
+          <p class="text-sm text-soft">
+            Pulsa <span class="text-ink font-medium">Generar propuestas</span> arriba para que la IA analice tu CV, tus proyectos actuales y los gaps de tus mejores ofertas.
           </p>
         </div>
         {% endfor %}
