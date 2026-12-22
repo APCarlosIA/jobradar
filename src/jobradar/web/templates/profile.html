@@ -1,228 +1,130 @@
 {% extends "base.html" %}
-{% block title %}Perfil y Preferencias — Job Radar{% endblock %}
+{% import "partials/macros.html" as ui %}
+{% block title %}Perfil — Job Radar{% endblock %}
+
+{% macro text(name, label, value, wide=false) %}
+<label class="field {% if wide %}sm:col-span-2{% endif %}"><span>{{ label }}</span>
+  <input id="{{ name }}" type="text" name="{{ name }}" value="{{ value }}" class="input" />
+</label>
+{% endmacro %}
+{% macro money(name, label, value) %}
+<label class="field"><span>{{ label }}</span>
+  <input id="{{ name }}" type="number" min="0" name="{{ name }}" value="{{ value }}" class="input" />
+</label>
+{% endmacro %}
 
 {% block content %}
-<div class="space-y-6">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<h1>Tu baremo y tu perfil</h1>
+<p class="measure mt-2 text-soft">Se guarda solo en este equipo, en la carpeta profile. Antes de enviar algo a la IA se ocultan tu nombre, tu contacto y tu dirección.</p>
+{{ ui.notices(banner_message, error) }}
+
+<form method="post" action="/profile" enctype="multipart/form-data" class="mt-8">
+  <section class="section">
     <div>
-      <h1 class="text-xl font-semibold text-ink">Perfil y Preferencias (100 % local)</h1>
-      <p class="text-sm text-soft mt-0.5">
-        Tus archivos se guardan únicamente en <span class=" text-sm text-ink">profile/</span> (git-ignorado) y se anonimizan antes de enviarse a cualquier LLM.
-      </p>
+      <h2>Cuánto pesa cada criterio</h2>
+      <p class="text-soft">Los cinco deben sumar 100. Las notas guardadas cambian la próxima vez que puntúes.</p>
     </div>
-    <a href="/" class="text-sm text-soft hover:text-ink">&larr; Volver al radar</a>
-  </div>
-
-  {% if banner_message %}
-  <div class="bg-board border border-edge text-ink text-sm rounded px-4 py-3">
-    {{ banner_message }}
-  </div>
-  {% endif %}
-
-  {% if error %}
-  <div class="bg-track border border-alert text-alert text-sm rounded px-4 py-3">
-    {{ error }}
-  </div>
-  {% endif %}
-
-  {% if summary_preview %}
-  <div class="bg-board border border-line rounded p-4 text-sm space-y-2">
-    <div class="flex items-center justify-between">
-      <h2 class="font-semibold text-ink">Resumen anonimizado activo</h2>
-      <span class=" text-sm text-soft">hash: {{ summary_preview.profile_hash }}</span>
+    <div class="min-w-0">
+      {% set weights = [('encaje_tecnico', 'Encaje técnico'), ('codigo_agentes', 'Código y agentes'), ('salario_vs_actual', 'Salario'), ('remoto_flexibilidad', 'Remoto'), ('crecimiento_producto', 'Producto')] %}
+      <div id="weights" class="grid grid-cols-2 items-end gap-4 sm:grid-cols-5">
+        {% for key, label in weights %}
+        <label class="field"><span>{{ label }}</span>
+          <input id="w_{{ key }}" type="number" min="0" max="100" required name="w_{{ key }}" value="{{ prefs.weights[key] }}" aria-describedby="weights-sum" class="input" />
+        </label>
+        {% endfor %}
+      </div>
+      <div class="cells mt-4" aria-hidden="true">
+        {% for key, label in weights %}
+        <div class="cell grow-{{ prefs.weights[key] }}" data-weight="w_{{ key }}">{{ ui.bar(100) }}</div>
+        {% endfor %}
+      </div>
+      <p id="weights-sum" role="status" class="mt-2"></p>
     </div>
-    <p class="text-ink">
-      <span class="text-soft">Seniority:</span> {{ summary_preview.seniority }} ·
-      <span class="text-soft">Ubicación:</span> {{ summary_preview.location }}
-    </p>
-    <p class="text-ink">
-      <span class="text-soft">Skills detectadas ({{ summary_preview.skills|length }}):</span>
-      {{ summary_preview.skills|join(', ') or 'Ninguna detectada aún' }}
-    </p>
-  </div>
-  {% endif %}
+  </section>
 
-  <form method="post" action="/profile" enctype="multipart/form-data" class="space-y-6">
-    <div class="grid md:grid-cols-2 gap-6">
-      <section class="bg-board border border-line rounded p-5 space-y-4">
-        <h2 class="text-base font-semibold text-ink">Objetivo y Ubicación</h2>
-
-        <div>
-          <label for="seniority" class="block text-sm text-soft mb-1">Seniority real</label>
-          <input id="seniority" type="text" name="seniority" value="{{ prefs.seniority }}"
-                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-        </div>
-
-        <div>
-          <label for="target_roles" class="block text-sm text-soft mb-1">Roles objetivo (separados por coma)</label>
-          <input id="target_roles" type="text" name="target_roles" value="{{ prefs.target_roles|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="country" class="block text-sm text-soft mb-1">País</label>
-            <input id="country" type="text" name="country" value="{{ prefs.locations.country }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="remote_min_preference" class="block text-sm text-soft mb-1">Modalidad mínima</label>
-            <select id="remote_min_preference" name="remote_min_preference"
-                    class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">
-              <option value="remote" {% if prefs.locations.remote_min_preference == 'remote' %}selected{% endif %}>Solo remoto</option>
-              <option value="hybrid" {% if prefs.locations.remote_min_preference == 'hybrid' %}selected{% endif %}>Híbrido o remoto</option>
-              <option value="onsite" {% if prefs.locations.remote_min_preference == 'onsite' %}selected{% endif %}>Presencial, híbrido o remoto</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label for="allowed_cities" class="block text-sm text-soft mb-1">Ciudades válidas (presencial/híbrido, separadas por coma)</label>
-          <input id="allowed_cities" type="text" name="allowed_cities" value="{{ prefs.locations.allowed_cities|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-        </div>
-
-        <div class="flex flex-wrap gap-4 text-sm text-ink">
-          <label class="inline-flex items-center gap-2">
-            <input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} class="rounded bg-deep border-edge" />
-            <span>Remoto en país local</span>
-          </label>
-          <label class="inline-flex items-center gap-2">
-            <input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} class="rounded bg-deep border-edge" />
-            <span>Remoto UE</span>
-          </label>
-        </div>
-
-        <div class="grid grid-cols-3 gap-3 pt-2 border-t border-line">
-          <div>
-            <label for="current_gross_eur" class="block text-sm text-soft mb-1">Salario actual (€)</label>
-            <input id="current_gross_eur" type="number" name="current_gross_eur" value="{{ prefs.salary.current_gross_eur }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="min_target_gross_eur" class="block text-sm text-soft mb-1">Mínimo objetivo (€)</label>
-            <input id="min_target_gross_eur" type="number" name="min_target_gross_eur" value="{{ prefs.salary.min_target_gross_eur }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="three_year_goal_eur" class="block text-sm text-soft mb-1">Meta 3 años (€)</label>
-            <input id="three_year_goal_eur" type="number" name="three_year_goal_eur" value="{{ prefs.salary.three_year_goal_eur }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-        </div>
-      </section>
-
-      <section class="bg-board border border-line rounded p-5 space-y-4">
-        <h2 class="text-base font-semibold text-ink">Pesos (deben sumar 100), Stack y Privacidad</h2>
-
-        <div class="grid grid-cols-5 gap-2">
-          <div>
-            <label for="w_encaje_tecnico" class="block text-sm text-soft mb-1">Encaje</label>
-            <input id="w_encaje_tecnico" type="number" min="0" max="100" name="w_encaje_tecnico" value="{{ prefs.weights.encaje_tecnico }}"
-                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="w_codigo_agentes" class="block text-sm text-soft mb-1">Código</label>
-            <input id="w_codigo_agentes" type="number" min="0" max="100" name="w_codigo_agentes" value="{{ prefs.weights.codigo_agentes }}"
-                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="w_salario_vs_actual" class="block text-sm text-soft mb-1">Salario</label>
-            <input id="w_salario_vs_actual" type="number" min="0" max="100" name="w_salario_vs_actual" value="{{ prefs.weights.salario_vs_actual }}"
-                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="w_remoto_flexibilidad" class="block text-sm text-soft mb-1">Remoto</label>
-            <input id="w_remoto_flexibilidad" type="number" min="0" max="100" name="w_remoto_flexibilidad" value="{{ prefs.weights.remoto_flexibilidad }}"
-                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="w_crecimiento_producto" class="block text-sm text-soft mb-1">Producto</label>
-            <input id="w_crecimiento_producto" type="number" min="0" max="100" name="w_crecimiento_producto" value="{{ prefs.weights.crecimiento_producto }}"
-                   class="w-full px-2 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-        </div>
-
-        <div>
-          <label for="want_more" class="block text-sm text-soft mb-1">Tecnologías que quieres MÁS (coma)</label>
-          <input id="want_more" type="text" name="want_more" value="{{ prefs.technologies.want_more|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-        </div>
-
-        <div>
-          <label for="want_less" class="block text-sm text-soft mb-1">Tecnologías que quieres EVITAR (coma)</label>
-          <input id="want_less" type="text" name="want_less" value="{{ prefs.technologies.want_less|join(', ') }}"
-                 class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="favorite_companies" class="block text-sm text-soft mb-1">Empresas favoritas (coma)</label>
-            <input id="favorite_companies" type="text" name="favorite_companies" value="{{ prefs.favorite_companies|join(', ') }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="dealbreakers" class="block text-sm text-soft mb-1">Dealbreakers (coma)</label>
-            <input id="dealbreakers" type="text" name="dealbreakers" value="{{ prefs.dealbreakers|join(', ') }}"
-                   class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-line">
-          <div>
-            <label for="candidate_name" class="block text-sm text-soft mb-1">Nombre a ocultar (PII)</label>
-            <input id="candidate_name" type="text" name="candidate_name" value="{{ prefs.anonymize.candidate_name }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="keep_city" class="block text-sm text-soft mb-1">Ciudad visible</label>
-            <input id="keep_city" type="text" name="keep_city" value="{{ prefs.anonymize.keep_city }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-          <div>
-            <label for="keep_current_role" class="block text-sm text-soft mb-1">Puesto actual</label>
-            <input id="keep_current_role" type="text" name="keep_current_role" value="{{ prefs.anonymize.keep_current_role }}"
-                   class="w-full px-2.5 py-1.5 rounded bg-deep border border-edge text-sm text-ink" />
-          </div>
-        </div>
-      </section>
+  <section class="section">
+    <h2>Qué buscas</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ text('target_roles', 'Puestos, separados por comas', prefs.target_roles | join(', '), wide=true) }}
+      {{ text('seniority', 'Tu nivel real', prefs.seniority) }}
+      {{ text('favorite_companies', 'Empresas favoritas, separadas por comas', prefs.favorite_companies | join(', ')) }}
+      {{ text('want_more', 'Tecnologías que quieres usar más', prefs.technologies.want_more | join(', '), wide=true) }}
+      {{ text('want_less', 'Tecnologías que quieres evitar', prefs.technologies.want_less | join(', '), wide=true) }}
+      {{ text('dealbreakers', 'Motivos para descartar una oferta', prefs.dealbreakers | join(', '), wide=true) }}
     </div>
+  </section>
 
-    <section class="bg-board border border-line rounded p-5 space-y-4">
-      <h2 class="text-base font-semibold text-ink">Documentos del perfil (CV, LinkedIn, Proyectos)</h2>
-
-      <div class="grid md:grid-cols-2 gap-4">
-        <div>
-          <label for="cv_file" class="block text-sm text-soft mb-1">
-            Subir CV (.pdf, .md o .txt — máx. 5 MB)
-            {% if has_cv_pdf %}<span class="text-ink ml-1">[cv.pdf activo]</span>{% endif %}
-          </label>
-          <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt"
-                 class="w-full text-sm text-ink file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-track file:text-ink hover:file:bg-track" />
-        </div>
-        <div>
-          <label for="cv_text" class="block text-sm text-soft mb-1">O pegar CV en Markdown (guarda cv.md)</label>
-          <textarea id="cv_text" name="cv_text" rows="3" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ cv_md_text }}</textarea>
-        </div>
+  <section class="section">
+    <h2>Dónde y por cuánto</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {{ text('country', 'País', prefs.locations.country) }}
+      <label class="field"><span>Modalidad que aceptas</span>
+        <select id="remote_min_preference" name="remote_min_preference" class="input">
+          {% for value, label in [('remote', 'Solo remoto'), ('hybrid', 'Híbrido o remoto'), ('onsite', 'Presencial, híbrido o remoto')] %}
+          <option value="{{ value }}" {% if prefs.locations.remote_min_preference == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {{ text('allowed_cities', 'Ciudades para presencial o híbrido, separadas por comas', prefs.locations.allowed_cities | join(', '), wide=true) }}
+      <div class="flex flex-wrap gap-x-6 sm:col-span-2">
+        <label class="check"><input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} /><span>Acepto remoto en mi país</span></label>
+        <label class="check"><input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} /><span>Acepto remoto en la UE</span></label>
       </div>
-
-      <div class="grid md:grid-cols-2 gap-4">
-        <div>
-          <label for="linkedin_text" class="block text-sm text-soft mb-1">LinkedIn (guarda linkedin.md)</label>
-          <textarea id="linkedin_text" name="linkedin_text" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ linkedin_text }}</textarea>
-        </div>
-        <div>
-          <label for="projects_text" class="block text-sm text-soft mb-1">Proyectos y GitHub (guarda projects.md)</label>
-          <textarea id="projects_text" name="projects_text" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ projects_text }}</textarea>
-        </div>
+      <div class="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+        {{ money('current_gross_eur', 'Sueldo bruto actual (€)', prefs.salary.current_gross_eur) }}
+        {{ money('min_target_gross_eur', 'Mínimo que aceptas (€)', prefs.salary.min_target_gross_eur) }}
+        {{ money('three_year_goal_eur', 'Objetivo a 3 años (€)', prefs.salary.three_year_goal_eur) }}
       </div>
+    </div>
+  </section>
 
-      <div class="flex justify-end">
-        <button type="submit" class="px-4 py-2 rounded text-sm font-medium bg-ink hover:bg-chalk text-deep transition">
-          Guardar perfil y reconstruir resumen anonimizado
-        </button>
+  <section class="section">
+    <div>
+      <h2>Qué ve la IA</h2>
+      <p class="text-soft">Tu nombre se borra de los textos. La ciudad y el puesto sí se envían.</p>
+    </div>
+    <div class="min-w-0 space-y-4">
+      <div class="grid gap-4 sm:grid-cols-3">
+        <label class="field"><span>Nombre a ocultar</span>
+          <input id="candidate_name" type="text" name="candidate_name" required value="{{ prefs.anonymize.candidate_name }}" autocomplete="name" class="input" />
+        </label>
+        {{ text('keep_city', 'Ciudad que se muestra', prefs.anonymize.keep_city) }}
+        {{ text('keep_current_role', 'Puesto actual que se muestra', prefs.anonymize.keep_current_role) }}
       </div>
-    </section>
-  </form>
-</div>
+      {% if summary_preview %}
+      <details>
+        <summary>Resumen que se envía ahora</summary>
+        <div class="measure space-y-2 break-words">
+          <p>{{ summary_preview.seniority }}, {{ summary_preview.location }}</p>
+          <p>{{ summary_preview.skills | length }} tecnologías detectadas: {{ summary_preview.skills | join(', ') or 'ninguna todavía' }}</p>
+          <p class="text-sm text-soft">Versión {{ summary_preview.profile_hash }}</p>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="section">
+    <div>
+      <h2>Tu experiencia</h2>
+      <p class="text-soft">De aquí salen las notas, las cartas y los CV adaptados.</p>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="field sm:col-span-2"><span>Subir CV en .pdf, .md o .txt, hasta 5 MB{% if has_cv_pdf %}. Ahora se usa cv.pdf{% endif %}</span>
+        <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt" class="input file-input" />
+      </label>
+      <label class="field sm:col-span-2"><span>O pegar el CV como texto{% if has_cv_pdf %} (sustituye a cv.pdf){% endif %}</span>
+        <textarea id="cv_text" name="cv_text" rows="6" class="input">{{ cv_md_text }}</textarea>
+      </label>
+      <label class="field"><span>LinkedIn</span>
+        <textarea id="linkedin_text" name="linkedin_text" rows="6" class="input">{{ linkedin_text }}</textarea>
+      </label>
+      <label class="field"><span>Proyectos y GitHub</span>
+        <textarea id="projects_text" name="projects_text" rows="6" class="input">{{ projects_text }}</textarea>
+      </label>
+    </div>
+  </section>
+
+  <div class="save-bar"><button type="submit" class="btn btn-main w-full sm:w-auto">Guardar perfil</button></div>
+</form>
 {% endblock %}
