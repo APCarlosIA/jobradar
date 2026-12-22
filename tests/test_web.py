@@ -379,6 +379,7 @@ def test_csp_headers_and_offline_local_assets(tmp_path, monkeypatch) -> None:
             assert "img-src 'self' data:" in csp
             assert "connect-src 'self'" in csp
             assert "form-action 'self'" in csp
+            assert "font-src 'self'" in csp
             assert "base-uri 'self'" in csp
             assert "object-src 'none'" in csp
             assert "frame-ancestors 'none'" in csp
@@ -733,3 +734,47 @@ def test_market_radar_view_and_markdown_export_respect_strict_csp(tmp_path, monk
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_jobs_list_explains_capped_score_and_keeps_filters_in_url(tmp_path, monkeypatch) -> None:
+    db_url = f"sqlite:///{tmp_path / 'baremo.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("PROFILE_DIR", str(tmp_path))
+    from jobradar.config import get_settings
+    import jobradar.db as db_mod
+
+    get_settings.cache_clear()
+    db_mod._engine = None
+    db_mod._SessionLocal = None
+    prefs_file = tmp_path / "preferences.yaml"
+    prefs_file.write_text("{}", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        with get_session_factory(db_url)() as db:
+            db.add(
+                Job(
+                    source="test", dedup_key="tope", title="Oferta con tope", company="Acme",
+                    scoring_status="scored", score_total=45.0, verdict="guardar",
+                    subscores_json='{"encaje_tecnico": 90, "codigo_agentes": 25, "salario_vs_actual": 90, '
+                    '"remoto_flexibilidad": 90, "crecimiento_producto": 90}',
+                )
+            )
+            db.commit()
+
+        r = client.get("/jobs/partial?q=tope&max_days=30&sort=score")
+        assert r.headers["HX-Replace-Url"] == "/?q=tope"
+        assert "pero se queda en 45 porque «Código y agentes» no llega al mínimo" in r.text
+
+        # Con otros pesos la nota guardada ya no corresponde: se avisa y no se inventa un tope
+        prefs_file.write_text(
+            "weights: {encaje_tecnico: 0, codigo_agentes: 100, salario_vs_actual: 0, "
+            "remoto_flexibilidad: 0, crecimiento_producto: 0}",
+            encoding="utf-8",
+        )
+        r = client.get("/jobs/partial")
+        assert "Has cambiado tus pesos" in r.text and "Sumaría" not in r.text
+
+        prefs_file.write_text("weights: [mal", encoding="utf-8")
+        r = client.get("/")
+        assert r.status_code == 200 and "preferences.yaml" in r.text and "Oferta con tope" in r.text
+    get_settings.cache_clear()

@@ -5,16 +5,16 @@
      hx-swap="outerHTML"
      {% endif %}>
   {% if refresh_state.running %}
-  <div class="bg-panel border border-sky-800/60 text-sky-200 text-sm rounded-lg px-4 py-3 flex items-center justify-between gap-3">
-    <span>{{ refresh_state.message or "Actualizando fuentes en segundo plano..." }}</span>
+  <div class="notice" aria-live="off">
+    <p>{{ refresh_state.message or "Actualizando fuentes en segundo plano..." }}</p>
     {% if refresh_state.total > 0 %}
-    <span class="font-mono text-xs text-sky-300 shrink-0">{{ refresh_state.completed }}/{{ refresh_state.total }}</span>
+    <progress value="{{ refresh_state.completed }}" max="{{ refresh_state.total }}" aria-label="Fuentes consultadas" class="accent-chalk"></progress>
     {% endif %}
   </div>
   {% elif refresh_state.message %}
-  <div class="bg-panel border {% if refresh_state.is_error %}border-red-800/60 text-red-200{% else %}border-emerald-800/60 text-emerald-200{% endif %} text-sm rounded-lg px-4 py-3 flex items-center justify-between gap-3">
-    <span>{{ refresh_state.message }}</span>
-    <a href="/" class="text-xs font-mono underline text-emerald-300 hover:text-emerald-200 shrink-0">Recargar lista</a>
+  <div class="notice {% if refresh_state.is_error %}notice-error{% endif %}">
+    <p class="measure min-w-0 break-words">{{ refresh_state.message }}</p>
+    {% if not refresh_state.is_error %}<a href="/" class="btn">Ver la lista actualizada</a>{% endif %}
   </div>
   {% endif %}
 </div>

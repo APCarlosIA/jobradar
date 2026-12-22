@@ -1,128 +1,136 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — Job Radar{% endblock %}
+{% block title %}Ofertas — Job Radar{% endblock %}
+
+{% macro option(name, value, label, default='') -%}
+<option value="{{ value }}" {% if filters.get(name, default) == value %}selected{% endif %}>{{ label }}</option>
+{%- endmacro %}
 
 {% block content %}
-<div class="space-y-5">
-  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-    <div>
-      <h1 class="text-xl font-semibold text-slate-100 tracking-tight">Radar de Ofertas</h1>
-      <p class="text-sm text-slate-400 mt-0.5">
-        Pendientes de puntuar: <span class="font-mono text-slate-200">{{ pending_count }}</span>
-        {% if usages %}
-        · Uso hoy:
-        {% for u in usages %}
-          <span class="font-mono text-xs text-slate-300">{{ u.provider }}: {{ u.requests_count }} req / {{ u.jobs_scored_count }} ofertas{% if u.input_tokens or u.output_tokens %} / {{ u.input_tokens }} in · {{ u.output_tokens }} out tok{% endif %}</span>{% if not loop.last %}, {% endif %}
-        {% endfor %}
-        {% endif %}
-      </p>
-    </div>
+<div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+  <h1><span id="jobs-count" role="status">{{ total_jobs }} oferta{{ '' if total_jobs == 1 else 's' }}</span> según tu baremo</h1>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <form method="post" action="/actions/refresh" hx-post="/actions/refresh" hx-target="#refresh-status" hx-swap="outerHTML">
-        <button type="submit" class="px-3 py-1.5 rounded-md text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
-          Refrescar fuentes
-        </button>
-      </form>
-
-      <form method="post" action="/actions/score" class="flex items-center gap-1.5" data-loading-text="Puntuando con IA...">
-        <select name="provider_name" aria-label="Proveedor de IA" class="px-2.5 py-1.5 rounded-md text-sm bg-panel border border-borderSubtle text-slate-200">
-          <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
-          <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI (manual)</option>
-          <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
-        </select>
-        <button type="submit" class="px-3 py-1.5 rounded-md text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition">
-          Puntuar ahora
-        </button>
-      </form>
-    </div>
+  <div class="flex w-full flex-wrap gap-3 sm:w-auto">
+    <form method="post" action="/actions/refresh" hx-post="/actions/refresh" hx-target="#refresh-status" hx-swap="outerHTML" hx-disabled-elt="find button" class="grow sm:grow-0">
+      <button type="submit" class="btn w-full">Buscar ofertas nuevas</button>
+    </form>
+    <form method="post" action="/actions/score" class="flex grow gap-1 sm:grow-0" data-loading-text="Puntuando con IA…">
+      <button type="submit" class="btn btn-main grow">Puntuar pendientes{% if pending_count %} ({{ pending_count }}){% endif %}</button>
+      <select name="provider_name" aria-label="Proveedor de IA" class="input !w-auto">
+        <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>con Gemini</option>
+        <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>con Agy</option>
+        <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>con Groq</option>
+      </select>
+    </form>
   </div>
+</div>
+
+<div class="mt-1 space-y-3">
+  {% if recent_runs %}
+  {% set failed_runs = recent_runs | selectattr('status', 'ne', 'ok') | list %}
+  <details class="text-soft">
+    <summary>Última búsqueda: {{ recent_runs[0].started_at.strftime('%d/%m/%Y') }}</summary>
+    <ul class="measure flex flex-wrap gap-x-5 gap-y-1 pb-2">
+      {% for r in recent_runs if r.status == 'ok' %}
+      <li>{{ r.source_name }}: {{ r.inserted_count }} nuevas</li>
+      {% endfor %}
+    </ul>
+    {% for u in usages %}
+    <p class="pb-2">IA hoy, {{ u.provider }}: {{ u.jobs_scored_count }} ofertas puntuadas en {{ u.requests_count }} peticiones{% if u.input_tokens or u.output_tokens %} ({{ u.input_tokens }} tokens de entrada y {{ u.output_tokens }} de salida){% endif %}.</p>
+    {% endfor %}
+  </details>
+  {% if failed_runs %}
+  <div class="notice notice-error">
+    <ul>
+      {% for r in failed_runs %}
+      <li class="break-words">No se pudo consultar {{ r.source_name }}{% if r.error_message %}: {{ r.error_message | truncate(160) }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% endif %}
 
   {% if needs_onboarding %}
-  <div class="bg-panel border border-amber-700/60 text-amber-200 text-sm rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-    <span>Aún no has configurado tu perfil personal ni tus preferencias (estás viendo datos o valores por defecto).</span>
-    <a href="/profile" class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-medium text-xs transition">
-      Configura tu perfil &rarr;
-    </a>
+  <div class="notice">
+    <p class="measure">Las notas usan un perfil de ejemplo, no el tuyo.</p>
+    <a href="/profile" class="btn">Configura tu perfil</a>
   </div>
   {% endif %}
 
-  {% include "partials/refresh_status.html" %}
+  <div aria-live="polite">{% include "partials/refresh_status.html" %}</div>
 
   {% if banner_message %}
-  <div class="bg-panel border border-emerald-800/60 text-emerald-200 text-sm rounded-lg px-4 py-3">
-    {{ banner_message }}
-  </div>
+  <p class="notice" role="status">{{ banner_message }}</p>
   {% endif %}
+</div>
 
-  {% if recent_runs %}
-  <div class="flex flex-wrap gap-2 text-xs font-mono">
-    {% for r in recent_runs[:6] %}
-    <span class="px-2 py-1 rounded border {% if r.status == 'ok' %}bg-panel border-borderSubtle text-slate-400{% else %}bg-red-950/50 border-red-800/60 text-red-300{% endif %}"
-          title="{{ r.error_message or '' }}">
-      {{ r.source_name }}: +{{ r.inserted_count }} ({{ r.status }})
-    </span>
-    {% endfor %}
-  </div>
-  {% endif %}
+{% set more_active = filters.source or filters.kanban_status or filters.verdict or filters.location or filters.min_score or filters.include_filtered == '1' or filters.max_days != '30' %}
+<form method="get" action="/" hx-get="/jobs/partial" hx-target="#jobs-container" hx-trigger="input delay:300ms, submit" hx-sync="this:replace" hx-indicator="#jobs-container"
+      class="mt-2 flex flex-wrap items-end gap-x-4 gap-y-3 sm:mt-4">
+  <label class="field w-full sm:w-80"><span>Buscar</span>
+    <input type="search" name="q" value="{{ filters.q }}" placeholder="Puesto, empresa o tecnología" class="input" />
+  </label>
+  <label class="field w-32 grow sm:w-44 sm:grow-0"><span>Modalidad</span>
+    <select name="remote_type" class="input">
+      {{ option('remote_type', '', 'Todas') }}
+      {{ option('remote_type', 'remote', 'Remoto') }}
+      {{ option('remote_type', 'hybrid', 'Híbrido') }}
+      {{ option('remote_type', 'onsite', 'Presencial') }}
+    </select>
+  </label>
+  <label class="field w-32 grow sm:w-44 sm:grow-0"><span>Ordenar por</span>
+    <select name="sort" class="input">
+      {{ option('sort', 'score', 'Nota', 'score') }}
+      {{ option('sort', 'recent', 'Más recientes') }}
+      {{ option('sort', 'salary', 'Salario') }}
+    </select>
+  </label>
+  <details class="open:basis-full" {% if more_active %}open{% endif %}>
+    <summary>Más filtros</summary>
+    <div class="grid grid-cols-2 items-end gap-x-4 gap-y-3 pt-1 sm:grid-cols-3 lg:grid-cols-6">
+      <label class="field"><span>Estado</span>
+        <select name="kanban_status" class="input">
+          {{ option('kanban_status', '', 'Todos') }}
+          {% for st in kanban_states %}{{ option('kanban_status', st, st | capitalize) }}{% endfor %}
+        </select>
+      </label>
+      <label class="field"><span>Veredicto de la IA</span>
+        <select name="verdict" class="input">
+          {{ option('verdict', '', 'Todos') }}
+          {{ option('verdict', 'aplicar', 'Aplicar') }}
+          {{ option('verdict', 'guardar', 'Guardar') }}
+          {{ option('verdict', 'descartar', 'Descartar') }}
+        </select>
+      </label>
+      <label class="field"><span>Nota mínima</span>
+        <input type="number" name="min_score" value="{{ filters.min_score }}" min="0" max="100" class="input" />
+      </label>
+      <label class="field"><span>Ubicación</span>
+        <input type="text" name="location" value="{{ filters.location }}" class="input" />
+      </label>
+      <label class="field"><span>Fuente</span>
+        <select name="source" class="input">
+          {{ option('source', '', 'Todas') }}
+          {% for src in sources_list %}{{ option('source', src, src) }}{% endfor %}
+        </select>
+      </label>
+      <label class="field"><span>Publicadas en</span>
+        <select name="max_days" class="input">
+          {% for value, label in [('1', 'Últimas 24 horas'), ('3', 'Últimos 3 días'), ('7', 'Últimos 7 días'), ('14', 'Últimos 14 días'), ('30', 'Últimos 30 días'), ('60', 'Últimos 60 días'), ('90', 'Últimos 90 días'), ('180', 'Últimos 6 meses'), ('all', 'Cualquier fecha')] %}
+          {{ option('max_days', value, label, '30') }}
+          {% endfor %}
+        </select>
+      </label>
+      <label class="check col-span-full">
+        <input type="checkbox" name="include_filtered" value="1" {% if filters.include_filtered == '1' %}checked{% endif %} />
+        <span>Mostrar las descartadas por tus reglas</span>
+      </label>
+    </div>
+  </details>
+</form>
 
-  <form hx-get="/jobs/partial" hx-target="#jobs-container" hx-trigger="keyup changed delay:300ms from:input[type=text], change from:select, change from:input[type=checkbox], change from:input[type=number]"
-        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-10 gap-2 bg-panel border border-borderSubtle p-3 rounded-lg">
-    <input type="text" name="q" aria-label="Buscar ofertas" value="{{ filters.get('q', '') }}" placeholder="Buscar título, empresa, stack..."
-           class="lg:col-span-2 px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-    <input type="text" name="location" aria-label="Filtrar por ubicación" value="{{ filters.get('location', '') }}" placeholder="Ubicación (Valencia, EU...)"
-           class="px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-    <select name="source" aria-label="Filtrar por fuente" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="">Fuente (todas)</option>
-      {% for src in sources_list %}
-      <option value="{{ src }}" {% if filters.get('source') == src %}selected{% endif %}>{{ src }}</option>
-      {% endfor %}
-    </select>
-    <select name="remote_type" aria-label="Filtrar por modalidad" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="">Modalidad (todas)</option>
-      <option value="remote" {% if filters.get('remote_type') == 'remote' %}selected{% endif %}>Remoto</option>
-      <option value="hybrid" {% if filters.get('remote_type') == 'hybrid' %}selected{% endif %}>Híbrido</option>
-      <option value="onsite" {% if filters.get('remote_type') == 'onsite' %}selected{% endif %}>Presencial</option>
-    </select>
-    <select name="verdict" aria-label="Filtrar por veredicto" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="">Veredicto (todos)</option>
-      <option value="aplicar" {% if filters.get('verdict') == 'aplicar' %}selected{% endif %}>Aplicar</option>
-      <option value="guardar" {% if filters.get('verdict') == 'guardar' %}selected{% endif %}>Guardar</option>
-      <option value="descartar" {% if filters.get('verdict') == 'descartar' %}selected{% endif %}>Descartar</option>
-    </select>
-    <select name="kanban_status" aria-label="Filtrar por estado kanban" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="">Estado (todos)</option>
-      {% for st in kanban_states %}
-      <option value="{{ st }}" {% if filters.get('kanban_status') == st %}selected{% endif %}>{{ st }}</option>
-      {% endfor %}
-    </select>
-    <input type="number" name="min_score" aria-label="Score mínimo" value="{{ filters.get('min_score', '') }}" min="0" max="100" placeholder="Score mín."
-           class="px-3 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-    <select name="max_days" aria-label="Antigüedad máxima" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="1" {% if filters.get('max_days') == '1' %}selected{% endif %}>Últimas 24h</option>
-      <option value="3" {% if filters.get('max_days') == '3' %}selected{% endif %}>Máx. 3 días</option>
-      <option value="7" {% if filters.get('max_days') == '7' %}selected{% endif %}>Máx. 7 días</option>
-      <option value="14" {% if filters.get('max_days') == '14' %}selected{% endif %}>Máx. 14 días</option>
-      <option value="30" {% if filters.get('max_days', '30') == '30' %}selected{% endif %}>Máx. 30 días</option>
-      <option value="60" {% if filters.get('max_days') == '60' %}selected{% endif %}>Máx. 60 días</option>
-      <option value="90" {% if filters.get('max_days') == '90' %}selected{% endif %}>Máx. 90 días</option>
-      <option value="180" {% if filters.get('max_days') == '180' %}selected{% endif %}>Máx. 6 meses</option>
-      <option value="all" {% if filters.get('max_days') == 'all' %}selected{% endif %}>Cualquier fecha</option>
-    </select>
-    <select name="sort" aria-label="Ordenar por" class="px-2.5 py-1.5 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
-      <option value="score" {% if filters.get('sort', 'score') == 'score' %}selected{% endif %}>Orden: Score</option>
-      <option value="recent" {% if filters.get('sort') == 'recent' %}selected{% endif %}>Orden: Recientes</option>
-      <option value="salary" {% if filters.get('sort') == 'salary' %}selected{% endif %}>Orden: Salario</option>
-    </select>
-    <label class="lg:col-span-10 flex items-center gap-2 text-xs text-slate-400 pt-1 cursor-pointer select-none">
-      <input type="checkbox" name="include_filtered" value="1"
-             {% if filters.get('include_filtered') == '1' %}checked{% endif %}
-             class="rounded border-slate-700 bg-canvas text-emerald-500 focus:ring-emerald-500/40" />
-      <span>Mostrar también ofertas descartadas por el prefiltro</span>
-    </label>
-  </form>
+<p id="jobs-error" class="notice notice-error mt-4" role="alert" hidden>No se ha podido actualizar la lista. Comprueba que Job Radar sigue en marcha y vuelve a filtrar.</p>
 
-  <div id="jobs-container">
-    {% include "partials/job_list.html" %}
-  </div>
+<div id="jobs-container" class="mt-1 sm:mt-4">
+  {% include "partials/job_list.html" %}
 </div>
 {% endblock %}

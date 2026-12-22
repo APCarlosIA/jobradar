@@ -4,45 +4,45 @@
 {% block content %}
 <div class="space-y-6">
   <div class="flex items-center justify-between">
-    <a href="/" class="text-sm text-slate-400 hover:text-slate-200">&larr; Volver al radar</a>
+    <a href="/" data-back-to-list class="text-sm text-soft hover:text-ink">&larr; Volver al radar</a>
     {% if job.canonical_url %}
     <a href="{{ job.canonical_url }}" target="_blank" rel="noopener noreferrer"
-       class="text-sm font-mono px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700">
+       class="text-sm px-3 py-1.5 rounded bg-track hover:bg-line text-ink border border-edge">
       Abrir oferta original &nearr;
     </a>
     {% endif %}
   </div>
 
-  <div class="bg-panel border border-borderSubtle rounded-lg p-6">
+  <div class="bg-board border border-line rounded p-6">
     <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold text-slate-100">{{ job.title }}</h1>
-        <p class="text-slate-400 mt-1">
-          <span class="text-slate-200 font-medium">{{ job.company }}</span>
-          · {{ job.location }} · <span class="font-mono text-xs">{{ job.remote_type }}</span>
-          · <span class="font-mono text-xs">{{ job.source }}</span>
+        <h1 class="text-2xl font-semibold text-ink">{{ job.title }}</h1>
+        <p class="text-soft mt-1">
+          <span class="text-ink font-medium">{{ job.company }}</span>
+          · {{ job.location }} · <span class=" text-sm">{{ job.remote_type }}</span>
+          · <span class=" text-sm">{{ job.source }}</span>
           {% if job.age_days is not none %}
-          · <span class="font-mono text-xs">{% if job.age_days == 0 %}hoy{% else %}hace {{ job.age_days }} días{% endif %}</span>
+          · <span class=" text-sm">{% if job.age_days == 0 %}hoy{% else %}hace {{ job.age_days }} días{% endif %}</span>
           {% endif %}
         </p>
         {% if job.salary_min %}
-        <p class="text-sm text-slate-300 mt-2">
-          Salario: <span class="font-mono">{{ job.salary_min }} - {{ job.salary_max or '?' }} {{ job.salary_currency }}</span>
-          {% if job.salary_is_estimated %}<span class="text-xs text-amber-400">(Estimado)</span>{% endif %}
+        <p class="text-sm text-ink mt-2">
+          Salario: <span class="">{{ job.salary_min }} - {{ job.salary_max or '?' }} {{ job.salary_currency }}</span>
+          {% if job.salary_is_estimated %}<span class="text-sm text-chalk">(Estimado)</span>{% endif %}
         </p>
         {% endif %}
       </div>
 
       {% if job.score_total is not none %}
       <div class="text-right shrink-0">
-        <div class="text-4xl font-mono font-bold text-emerald-400">{{ "%.0f"|format(job.score_total) }}</div>
-        <div class="text-xs font-mono text-slate-400">{{ job.verdict or '' }} · via {{ job.scored_by_provider }}</div>
+        <div class="text-nota font-bold text-ink">{{ "%.0f"|format(job.score_total) }}</div>
+        <div class="text-sm text-soft">{{ job.verdict or '' }} · via {{ job.scored_by_provider }}</div>
       </div>
       {% endif %}
     </div>
 
     {% if job.comparison_sentence %}
-    <p class="mt-4 text-sm text-slate-200 border-l-2 border-emerald-500 pl-3 py-1 bg-emerald-950/20 rounded-r">
+    <p class="mt-4 text-sm text-ink border-l-2 border-edge pl-3 py-1 bg-track rounded-r">
       {{ job.comparison_sentence }}
     </p>
     {% endif %}
@@ -50,112 +50,112 @@
     {% if job.subscores %}
     <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5">
       {% for k, v in job.subscores.items() %}
-      <div class="bg-canvas border border-borderSubtle rounded p-3">
-        <div class="text-[11px] font-mono text-slate-400 uppercase">{{ k.replace('_', ' ') }}</div>
-        <div class="text-lg font-mono font-semibold text-slate-100 mt-1">{{ v }}/100</div>
+      <div class="bg-deep border border-edge rounded p-3">
+        <div class="text-sm text-soft">{{ k.replace('_', ' ') }}</div>
+        <div class="text-lg font-semibold text-ink mt-1">{{ v }}/100</div>
       </div>
       {% endfor %}
     </div>
     {% endif %}
 
     <div class="grid md:grid-cols-3 gap-4 mt-6 text-sm">
-      <div class="bg-canvas border border-borderSubtle rounded p-4">
-        <h3 class="font-medium text-emerald-300 mb-2">Razones</h3>
-        <ul class="list-disc list-inside space-y-1 text-slate-300">
-          {% for r in job.reasons %}<li>{{ r }}</li>{% else %}<li class="text-slate-500">Sin datos</li>{% endfor %}
+      <div class="bg-deep border border-edge rounded p-4">
+        <h3 class="font-medium text-ink mb-2">Razones</h3>
+        <ul class="list-disc list-inside space-y-1 text-ink">
+          {% for r in job.reasons %}<li>{{ r }}</li>{% else %}<li class="text-soft">Sin datos</li>{% endfor %}
         </ul>
       </div>
-      <div class="bg-canvas border border-borderSubtle rounded p-4">
-        <h3 class="font-medium text-amber-300 mb-2">Riesgos</h3>
-        <ul class="list-disc list-inside space-y-1 text-slate-300">
-          {% for r in job.risks %}<li>{{ r }}</li>{% else %}<li class="text-slate-500">Ninguno detectado</li>{% endfor %}
+      <div class="bg-deep border border-edge rounded p-4">
+        <h3 class="font-medium text-chalk mb-2">Riesgos</h3>
+        <ul class="list-disc list-inside space-y-1 text-ink">
+          {% for r in job.risks %}<li>{{ r }}</li>{% else %}<li class="text-soft">Ninguno detectado</li>{% endfor %}
         </ul>
       </div>
-      <div class="bg-canvas border border-borderSubtle rounded p-4">
-        <h3 class="font-medium text-rose-300 mb-2">Skills que faltan</h3>
-        <ul class="list-disc list-inside space-y-1 text-slate-300">
-          {% for s in job.skills_missing %}<li>{{ s }}</li>{% else %}<li class="text-slate-500">Ninguna</li>{% endfor %}
+      <div class="bg-deep border border-edge rounded p-4">
+        <h3 class="font-medium text-alert mb-2">Skills que faltan</h3>
+        <ul class="list-disc list-inside space-y-1 text-ink">
+          {% for s in job.skills_missing %}<li>{{ s }}</li>{% else %}<li class="text-soft">Ninguna</li>{% endfor %}
         </ul>
       </div>
     </div>
   </div>
 
   <div class="grid md:grid-cols-2 gap-6">
-    <form method="post" action="/jobs/{{ job.id }}/status" class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-      <h2 class="text-base font-semibold text-slate-100">Estado Kanban y Notas</h2>
+    <form method="post" action="/jobs/{{ job.id }}/status" class="bg-board border border-line rounded p-5 space-y-4">
+      <h2 class="text-base font-semibold text-ink">Estado Kanban y Notas</h2>
       <div>
-        <label for="kanban_status" class="block text-xs font-mono text-slate-400 mb-1">Estado</label>
-        <select id="kanban_status" name="kanban_status" class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+        <label for="kanban_status" class="block text-sm text-soft mb-1">Estado</label>
+        <select id="kanban_status" name="kanban_status" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">
           {% for st in kanban_states %}
           <option value="{{ st }}" {% if job.kanban_status == st %}selected{% endif %}>{{ st }}</option>
           {% endfor %}
         </select>
       </div>
       <div>
-        <label for="notes" class="block text-xs font-mono text-slate-400 mb-1">Notas personales</label>
-        <textarea id="notes" name="notes" rows="4" class="w-full px-3 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">{{ job.notes }}</textarea>
+        <label for="notes" class="block text-sm text-soft mb-1">Notas personales</label>
+        <textarea id="notes" name="notes" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ job.notes }}</textarea>
       </div>
-      <button type="submit" class="px-4 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-slate-100 border border-slate-700">
+      <button type="submit" class="px-4 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
         Guardar estado y notas
       </button>
     </form>
 
-    <div class="bg-panel border border-borderSubtle rounded-lg p-5 space-y-4">
-      <h2 class="text-base font-semibold text-slate-100">Material de candidatura (solo hechos reales)</h2>
+    <div class="bg-board border border-line rounded p-5 space-y-4">
+      <h2 class="text-base font-semibold text-ink">Material de candidatura (solo hechos reales)</h2>
       {% if banner_message %}
-      <div class="text-xs text-emerald-200 bg-emerald-950/40 border border-emerald-800/60 rounded p-2.5">{{ banner_message }}</div>
+      <div class="text-sm text-ink bg-track border border-edge rounded p-2.5">{{ banner_message }}</div>
       {% endif %}
       {% if gen_error %}
-      <div class="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded p-2.5">{{ gen_error }}</div>
+      <div class="text-sm text-alert bg-track border border-alert rounded p-2.5">{{ gen_error }}</div>
       {% endif %}
       <form method="post" action="/jobs/{{ job.id }}/generate" id="doc-gen-form" class="flex flex-wrap gap-2 items-center">
-        <select name="provider_name" aria-label="Proveedor LLM" class="px-2.5 py-2 rounded bg-canvas border border-borderSubtle text-sm text-slate-200">
+        <select name="provider_name" aria-label="Proveedor LLM" class="px-2.5 py-2 rounded bg-deep border border-edge text-sm text-ink">
           <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
           <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI</option>
           <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
         </select>
         <button type="submit" formaction="/jobs/{{ job.id }}/quick-pack"
-                class="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-slate-950">
+                class="px-3 py-2 rounded bg-ink hover:bg-chalk text-sm font-medium text-deep">
           Pack rápido (Carta + CV)
         </button>
         <button type="submit" name="doc_type" value="cover_letter"
-                class="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-emerald-300 border border-slate-700">
+                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
           Generar carta
         </button>
         <button type="submit" name="doc_type" value="adapted_cv"
-                class="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-slate-100 border border-slate-700">
+                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
           Adaptar CV
         </button>
         <button type="submit" name="doc_type" value="gap_plan"
-                class="px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-amber-200 border border-slate-700">
+                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-chalk border border-edge">
           Plan de gaps
         </button>
       </form>
 
       {% for doc in docs %}
-      <div class="bg-canvas border border-borderSubtle rounded p-3 space-y-2">
+      <div class="bg-deep border border-edge rounded p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-mono text-slate-400">{{ doc.doc_type }} · via {{ doc.provider }}</div>
-          <div class="flex items-center gap-2 text-xs">
+          <div class="text-sm text-soft">{{ doc.doc_type }} · via {{ doc.provider }}</div>
+          <div class="flex items-center gap-2 text-sm">
             <button type="button" data-copy-target="doc-content-{{ doc.id }}"
-                    class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+                    class="px-2 py-0.5 rounded bg-track hover:bg-line text-ink border border-edge">
               Copiar
             </button>
             <a href="/jobs/{{ job.id }}/docs/{{ doc.id }}/download"
-               class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700">
+               class="px-2 py-0.5 rounded bg-track hover:bg-line text-ink border border-edge">
               Descargar .md
             </a>
           </div>
         </div>
-        <pre id="doc-content-{{ doc.id }}" class="whitespace-pre-wrap text-xs text-slate-200 font-sans leading-relaxed">{{ doc.content_md }}</pre>
+        <pre id="doc-content-{{ doc.id }}" class="whitespace-pre-wrap text-sm text-ink font-sans leading-relaxed">{{ doc.content_md }}</pre>
       </div>
       {% endfor %}
     </div>
   </div>
 
-  <div class="bg-panel border border-borderSubtle rounded-lg p-5">
-    <h2 class="text-base font-semibold text-slate-100 mb-2">Descripción original</h2>
-    <p class="text-sm text-slate-300 whitespace-pre-line leading-relaxed">{{ job.description }}</p>
+  <div class="bg-board border border-line rounded p-5">
+    <h2 class="text-base font-semibold text-ink mb-2">Descripción original</h2>
+    <p class="text-sm text-ink whitespace-pre-line leading-relaxed">{{ job.description }}</p>
   </div>
 </div>
 {% endblock %}
