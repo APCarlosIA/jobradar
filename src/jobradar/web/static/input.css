@@ -35,7 +35,7 @@
     --radius: 2px;
     --control: 2.75rem;
     --page: 87.5rem;
-    --measure: 68ch;
+    --measure: 55ch; /* unos 78 caracteres: el cero de Encode Sans es ancho */
     --bar: 0.875rem;
     --quick: 120ms;
     color-scheme: dark;
