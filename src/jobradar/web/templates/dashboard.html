@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "partials/macros.html" as ui %}
 {% block title %}Ofertas — Job Radar{% endblock %}
 
 {% macro option(name, value, label, default='') -%}
@@ -7,7 +8,8 @@
 
 {% block content %}
 <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-  <h1><span id="jobs-count" role="status">{{ total_jobs }} oferta{{ '' if total_jobs == 1 else 's' }}</span> según tu baremo</h1>
+  <h1><span id="jobs-count">{{ total_jobs }} oferta{{ '' if total_jobs == 1 else 's' }}</span> según tu baremo</h1>
+  <p id="jobs-announce" role="status" class="sr-only"></p>
 
   <div class="flex w-full flex-wrap gap-3 sm:w-auto">
     <form method="post" action="/actions/refresh" hx-post="/actions/refresh" hx-target="#refresh-status" hx-swap="outerHTML" hx-disabled-elt="find button" class="grow sm:grow-0">
@@ -16,17 +18,15 @@
     <form method="post" action="/actions/score" class="flex grow gap-1 sm:grow-0" data-loading-text="Puntuando con IA…">
       <button type="submit" class="btn btn-main grow">Puntuar pendientes{% if pending_count %} ({{ pending_count }}){% endif %}</button>
       <select name="provider_name" aria-label="Proveedor de IA" class="input !w-auto">
-        <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>con Gemini</option>
-        <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>con Agy</option>
-        <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>con Groq</option>
+        {{ ui.providers(default_provider) }}
       </select>
     </form>
   </div>
 </div>
 
 <div class="mt-1 space-y-3">
-  {% if recent_runs %}
   {% set failed_runs = recent_runs | selectattr('status', 'ne', 'ok') | list %}
+  {% if recent_runs %}
   <details class="text-soft">
     <summary>Última búsqueda: {{ recent_runs[0].started_at.strftime('%d/%m/%Y') }}</summary>
     <ul class="measure flex flex-wrap gap-x-5 gap-y-1 pb-2">
@@ -34,10 +34,11 @@
       <li>{{ r.source_name }}: {{ r.inserted_count }} nuevas</li>
       {% endfor %}
     </ul>
-    {% for u in usages %}
-    <p class="pb-2">IA hoy, {{ u.provider }}: {{ u.jobs_scored_count }} ofertas puntuadas en {{ u.requests_count }} peticiones{% if u.input_tokens or u.output_tokens %} ({{ u.input_tokens }} tokens de entrada y {{ u.output_tokens }} de salida){% endif %}.</p>
-    {% endfor %}
   </details>
+  {% endif %}
+  {% for u in usages %}
+  <p class="text-soft">IA hoy, {{ u.provider | capitalize }}: {{ u.jobs_scored_count }} ofertas puntuadas en {{ u.requests_count }} peticiones{% if u.input_tokens or u.output_tokens %} ({{ u.input_tokens }} tokens de entrada y {{ u.output_tokens }} de salida){% endif %}.</p>
+  {% endfor %}
   {% if failed_runs %}
   <div class="notice notice-error">
     <ul>
@@ -46,7 +47,6 @@
       {% endfor %}
     </ul>
   </div>
-  {% endif %}
   {% endif %}
 
   {% if needs_onboarding %}

@@ -245,6 +245,7 @@ def _baremo_context(jobs: list[Job]) -> dict:
         breakdowns[job.id] = {
             "sub": sub.model_dump(),
             "raw": raw,
+            "favorite_bonus": current and total > raw,  # el bono solo existe si no hay topes
             "cap_reason": _cap_reason(causes) if current and round(raw) > round(total) else "",
         }
     weights = prefs.weights.model_dump()
@@ -258,7 +259,10 @@ def _baremo_context(jobs: list[Job]) -> dict:
 
 def _get_status_context(db: Session) -> dict:
     settings = get_settings()
-    recent_runs = list(db.scalars(select(SourceRun).order_by(desc(SourceRun.id)).limit(10)).all())
+    latest_runs = select(func.max(SourceRun.id)).group_by(SourceRun.source_name)  # un fallo ya resuelto no se avisa
+    recent_runs = list(
+        db.scalars(select(SourceRun).where(SourceRun.id.in_(latest_runs)).order_by(desc(SourceRun.id)).limit(10)).all()
+    )
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     usages = list(db.scalars(select(LlmUsage).where(LlmUsage.usage_date == today)).all())
     pending_count = (
@@ -501,6 +505,7 @@ def job_detail(
             "default_provider": provider or settings.default_llm_provider,
             "banner_message": msg or None,
             "gen_error": err or None,
+            **_baremo_context([job]),
         },
     )
 
@@ -561,7 +566,7 @@ def generate_job_doc(
         summary = build_profile_summary()
         generate_document(db, job=job, doc_type=doc_type, provider=provider, summary=summary)
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Documento generado correctamente.')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Documento preparado. Revísalo antes de enviarlo.')}",
             status_code=303,
         )
     except ProviderError as exc:
@@ -589,7 +594,7 @@ def generate_quick_apply_pack(
     missing = [dt for dt in ("cover_letter", "adapted_cv") if dt not in existing_types]
     if not missing:
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&msg={quote_plus('El pack rápido (carta y CV adaptado) ya estaba generado.')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider_name)}&msg={quote_plus('La carta y el CV ya estaban preparados.')}",
             status_code=303,
         )
 
@@ -600,7 +605,7 @@ def generate_quick_apply_pack(
         for dt in missing:
             generate_document(db, job=job, doc_type=dt, provider=provider, summary=summary)
         return RedirectResponse(
-            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus(f'Pack rápido generado ({len(missing)} documento(s) listo(s)).')}",
+            url=f"/jobs/{job_id}?provider={quote_plus(provider.name)}&msg={quote_plus('Carta y CV preparados. Revísalos antes de enviarlos.')}",
             status_code=303,
         )
     except ProviderError as exc:
@@ -656,7 +661,12 @@ def manual_submit(
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         return request.app.state.templates.TemplateResponse(
-            request, "manual.html", {"error": str(exc)}
+            request,
+            "manual.html",
+            {
+                "error": f"No se ha guardado la oferta: {exc}",
+                "form": {"title": title, "company": company, "location": location, "url": url, "description": description},
+            },
         )
 
 
@@ -737,7 +747,7 @@ def generate_gap_projects(
             focus_skills=focus_skills,
             custom_goal=custom_goal,
         )
-        msg = f"Generadas {len(created)} propuestas de proyectos personales con '{provider.name}'."
+        msg = f"Proyectos nuevos: {len(created)}, propuestos con {provider.name}."
         return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     except (ProviderError, ValueError) as exc:
         ctx = _build_gaps_context(
@@ -763,8 +773,8 @@ def update_project_proposal_status(
         if status == "completado":
             queued = complete_project_proposal(db, proposal)
             msg = (
-                f"Proyecto '{proposal.title}' añadido a tu perfil (projects.md + profile_summary.json). "
-                f"{queued} oferta(s) afectada(s) encolada(s) para re-scoring."
+                f"«{proposal.title}» añadido a los proyectos de tu perfil. "
+                f"Ofertas que se volverán a puntuar: {queued}."
             )
             return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     return RedirectResponse(url="/gaps", status_code=303)
@@ -869,7 +879,7 @@ async def profile_save(
     try:
         if not candidate_name.strip():
             raise ValueError(
-                "Indica tu nombre completo en 'Nombre a ocultar (PII)': se elimina antes de enviar tu CV al modelo."
+                "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
             )
         weights = WeightsConfig(
             encaje_tecnico=w_encaje_tecnico,
@@ -981,7 +991,7 @@ async def profile_save(
 
     build_profile_summary(pdir)
     return RedirectResponse(
-        url=f"/profile?msg={quote_plus('Perfil guardado y resumen anonimizado reconstruido.')}",
+        url=f"/profile?msg={quote_plus('Perfil guardado.')}",
         status_code=303,
     )
 

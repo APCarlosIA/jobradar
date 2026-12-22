@@ -33,19 +33,47 @@
       const { elt, successful, target } = ev.detail;
       if (elt.matches('select[data-saved]')) {
         const note = elt.parentElement.querySelector('[role="status"]');
+        window.clearTimeout(note.clearTimer);
         if (successful) {
           elt.dataset.saved = ev.detail.requestConfig.parameters.kanban_status;
           note.textContent = 'Guardado';
-          window.setTimeout(() => { note.textContent = ''; }, 2500);
+          note.clearTimer = window.setTimeout(() => { note.textContent = ''; }, 2500);
         } else {
           elt.value = elt.dataset.saved;
           note.textContent = 'No se ha guardado. Prueba otra vez.';
         }
         note.classList.toggle('text-alert', !successful);
-      } else if (target && target.id === 'jobs-container') {
-        document.getElementById('jobs-error').hidden = successful;
+      } else if (successful && target && target.id === 'jobs-container') {
+        document.getElementById('jobs-error').hidden = true;
       }
     });
+    // Aparte de afterRequest, que también salta cuando un filtro nuevo cancela la petición anterior
+    ['htmx:sendError', 'htmx:responseError'].forEach((name) => {
+      document.body.addEventListener(name, (ev) => {
+        if (ev.detail.target && ev.detail.target.id === 'jobs-container') {
+          document.getElementById('jobs-error').hidden = false;
+        }
+      });
+    });
+
+    // Pesos del baremo: la barra se mueve y no deja guardar si no suman 100
+    const weights = document.getElementById('weights');
+    if (weights) {
+      const inputs = [...weights.querySelectorAll('input')];
+      const status = document.getElementById('weights-sum');
+      const refresh = () => {
+        const sum = inputs.reduce((total, el) => total + (Number(el.value) || 0), 0);
+        inputs.forEach((el) => {
+          document.querySelector(`[data-weight="${el.id}"]`).style.flexGrow = Math.max(0, Number(el.value) || 0);
+        });
+        const problem = sum === 100 ? '' : `Suman ${sum}. ${sum < 100 ? `Reparte ${100 - sum} más` : `Quita ${sum - 100}`}.`;
+        status.textContent = problem || 'Suman 100.';
+        status.classList.toggle('text-alert', Boolean(problem));
+        inputs[0].setCustomValidity(problem);
+      };
+      weights.addEventListener('input', refresh);
+      refresh();
+    }
 
     // Confirmación declarativa para formularios destructivos (gaps)
     document.querySelectorAll('form[data-confirm]').forEach((form) => {
@@ -81,7 +109,7 @@
       docForm.addEventListener('submit', (ev) => {
         const submitter = ev.submitter;
         if (submitter) {
-          submitter.textContent = 'Generando...';
+          submitter.textContent = 'Preparando…';
           submitter.classList.add('opacity-70', 'cursor-wait');
         }
       });
@@ -93,7 +121,7 @@
     if (genForm && genBtn) {
       genForm.addEventListener('submit', () => {
         genBtn.disabled = true;
-        genBtn.textContent = 'Generando con IA...';
+        genBtn.textContent = 'Proponiendo…';
         genBtn.classList.add('opacity-70', 'cursor-wait');
       });
     }

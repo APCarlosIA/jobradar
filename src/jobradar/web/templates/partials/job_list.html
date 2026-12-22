@@ -1,12 +1,7 @@
-{% macro money(n) %}{% if n >= 1000 %}{{ n // 1000 }} mil{% else %}{{ n }}{% endif %}{% endmacro %}
-{% set modality = {'remote': 'remoto', 'hybrid': 'híbrido', 'onsite': 'presencial'} %}
-{% set pending = {
-  'pending_prefilter': 'Pendiente de pasar por tus reglas.',
-  'pending_score': 'Pendiente de puntuar. Entrará en uno de los próximos lotes.',
-  'score_failed': 'La IA no pudo puntuarla. Se reintentará cuando pulses «Puntuar pendientes».',
-} %}
+{% import "partials/macros.html" as ui %}
 {% if is_partial %}
 <span id="jobs-count" hx-swap-oob="innerHTML">{{ total_jobs }} oferta{{ '' if total_jobs == 1 else 's' }}</span>
+<p id="jobs-announce" hx-swap-oob="innerHTML">{{ total_jobs }} oferta{{ '' if total_jobs == 1 else 's' }}</p>
 {% endif %}
 {% if prefs_error %}
 <p class="notice notice-error">No se puede leer profile/preferences.yaml, así que faltan los criterios de cada nota. Corrige el archivo y recarga la página.</p>
@@ -38,37 +33,18 @@
     </div>
 
     <div class="min-w-0">
-      <h2 class="text-lg font-semibold"><a href="/jobs/{{ job.id }}" class="-my-3 block break-words py-3 hover:underline">{{ job.title }}</a></h2>
-      <p class="line-clamp-2 break-words text-soft"><span class="text-ink">{{ job.company }}</span>, {{ job.location }}{% if job.remote_type in modality and not (job.remote_type == 'remote' and 'remot' in job.location | lower) %}, {{ modality[job.remote_type] }}{% endif %}</p>
-      <p class="text-soft">
-        {% if job.salary_min or job.salary_max %}
-        {% if job.salary_min and job.salary_max and job.salary_min != job.salary_max %}{% if job.salary_min >= 1000 %}{{ job.salary_min // 1000 }}{% else %}{{ job.salary_min }}{% endif %} a {{ money(job.salary_max) }}{% elif job.salary_min %}{{ money(job.salary_min) }}{% else %}Hasta {{ money(job.salary_max) }}{% endif %}
-        {{ '€' if job.salary_currency == 'EUR' else job.salary_currency }}{% if job.salary_is_estimated %} (estimado){% endif %},
-        {% endif %}
-        {% if job.age_days is not none %}<span title="{{ job.effective_date.strftime('%d/%m/%Y') if job.effective_date else '' }}">{% if job.age_days == 0 %}hoy{% elif job.age_days == 1 %}ayer{% else %}hace {{ job.age_days }} días{% endif %}</span>{% endif %}
-        en <span class="break-words">{{ job.source }}</span>
-      </p>
+      <h2 class="mb-0"><a href="/jobs/{{ job.id }}" class="-my-3 block break-words py-3 hover:underline">{{ job.title }}</a></h2>
+      <p class="line-clamp-2 break-words text-soft">{{ ui.place(job) }}</p>
+      <p class="break-words text-soft">{% if job.salary_min or job.salary_max %}{{ ui.salary(job) }}, {% endif %}{{ ui.age(job) }}</p>
     </div>
 
     <div class="cells-wrap min-w-0">
       {% if detail and criteria %}
-      <div class="cells">
-        {% for key, label, weight in criteria %}
-        <div class="cell grow-{{ weight }}">
-          <span class="sr-only">{{ label }}: </span>{{ detail.sub[key] }}<span class="sr-only"> de 100, pesa {{ weight }}.</span>
-          <svg class="bar" aria-hidden="true"><rect class="rest" width="100%" height="100%" /><rect class="got" width="{{ detail.sub[key] }}%" height="100%" /></svg>
-        </div>
-        {% endfor %}
-      </div>
-      {% if detail.cap_reason %}
-      <p class="measure mt-2">Sumaría {{ "%.0f"|format(detail.raw) }}, pero se queda en {{ "%.0f"|format(job.score_total) }} porque {{ detail.cap_reason }}.</p>
+      {{ ui.cells(detail, criteria) }}
+      {% if detail.cap_reason %}{{ ui.cap(job, detail) }}{% endif %}
       {% endif %}
-      {% endif %}
-      {% if job.scoring_status == 'filtered_out' %}
-      <p class="measure">Descartada por tus reglas{% if job.prefilter_reason %}: {{ job.prefilter_reason | replace('(unknown)', '(modalidad sin indicar)') }}{% endif %}</p>
-      {% elif job.score_total is none %}
-      <p class="measure text-soft">{{ pending.get(job.scoring_status, 'Sin puntuar.') }}</p>
-      {% endif %}
+      {% set why = ui.unscored(job) %}
+      {% if why %}<p class="measure text-soft">{{ why }}</p>{% endif %}
       {% if job.comparison_sentence %}
       <p class="measure mt-2 text-soft">{{ job.comparison_sentence }}</p>
       {% endif %}

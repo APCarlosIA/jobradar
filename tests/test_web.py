@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, UTC
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from jobradar.config import get_settings
+import jobradar.db as db_mod
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 from jobradar.models import Job
@@ -777,4 +780,37 @@ def test_jobs_list_explains_capped_score_and_keeps_filters_in_url(tmp_path, monk
         prefs_file.write_text("weights: [mal", encoding="utf-8")
         r = client.get("/")
         assert r.status_code == 200 and "preferences.yaml" in r.text and "Oferta con tope" in r.text
+    get_settings.cache_clear()
+
+
+def test_job_detail_explains_score_and_manual_error_keeps_input(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'detail.db'}")
+    empty_profile = tmp_path / "profile"
+    empty_profile.mkdir()
+    monkeypatch.setenv("PROFILE_DIR", str(empty_profile))
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    with TestClient(create_app()) as client:
+        with get_session_factory()() as db:
+            job = Job(
+                source="remoteok", dedup_key="k", title="AI Engineer", company="Acme", location="US",
+                description="x", scoring_status="scored", verdict="aplicar", score_total=42.0,
+                subscores_json=json.dumps({
+                    "encaje_tecnico": 90, "codigo_agentes": 90, "salario_vs_actual": 90,
+                    "remoto_flexibilidad": 20, "crecimiento_producto": 90,
+                }),
+            )
+            db.add(job)
+            db.commit()
+            job_id = job.id
+        detail = client.get(f"/jobs/{job_id}").text
+        assert "pero se queda en 42" in detail and "style=" not in detail
+
+        def _fail(**_kwargs):
+            raise ValueError("fallo simulado")
+
+        monkeypatch.setattr("jobradar.web.routes.build_manual_job", _fail)
+        failed = client.post("/manual", data={"title": "", "company": "Acme", "description": "Texto largo"}).text
+        assert "No se ha guardado la oferta" in failed and "Texto largo" in failed
     get_settings.cache_clear()

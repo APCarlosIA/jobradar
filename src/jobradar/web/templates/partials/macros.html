@@ -1,0 +1,55 @@
+{% macro providers(selected, prefix='con ') %}
+{% for value, label in [('gemini', 'Gemini'), ('agy', 'Agy'), ('groq', 'Groq')] %}
+<option value="{{ value }}" {% if selected == value %}selected{% endif %}>{{ prefix }}{{ label }}</option>
+{% endfor %}
+{% endmacro %}
+
+{% macro bar(pct) %}<svg class="bar" aria-hidden="true"><rect class="rest" width="100%" height="100%" /><rect class="got" width="{{ pct }}%" height="100%" /></svg>{% endmacro %}
+
+{% macro cells(detail, criteria, labels=false) %}
+<div class="cells">
+  {% for key, label, weight in criteria %}
+  <div class="cell grow-{{ weight }}">
+    {% if labels %}<span class="cell-label" aria-hidden="true">{{ label }}</span>{% endif %}
+    <span class="sr-only">{{ label }}: </span>{{ detail.sub[key] }}<span class="sr-only"> de 100, pesa {{ weight }}.</span>
+    {{ bar(detail.sub[key]) }}
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro thousands(n) %}{% if n >= 1000 %}{{ n // 1000 }} mil{% else %}{{ n }}{% endif %}{% endmacro %}
+
+{% macro salary(job) -%}
+{% if job.salary_min and job.salary_max and job.salary_min != job.salary_max %}{% if job.salary_min >= 1000 %}{{ job.salary_min // 1000 }}{% else %}{{ job.salary_min }}{% endif %} a {{ thousands(job.salary_max) }}{% elif job.salary_min %}{{ thousands(job.salary_min) }}{% else %}Hasta {{ thousands(job.salary_max) }}{% endif %} {{ '€' if job.salary_currency == 'EUR' else job.salary_currency }}{% if job.salary_is_estimated %} (estimado){% endif %}
+{%- endmacro %}
+
+{% macro place(job) -%}
+{% set modality = {'remote': 'remoto', 'hybrid': 'híbrido', 'onsite': 'presencial'} %}
+<span class="text-ink">{{ job.company }}</span>, {{ job.location }}{% if job.remote_type in modality and not (job.remote_type == 'remote' and 'remot' in job.location | lower) %}, {{ modality[job.remote_type] }}{% endif %}
+{%- endmacro %}
+
+{% macro age(job) -%}
+{% if job.age_days is not none %}<span title="{{ job.effective_date.strftime('%d/%m/%Y') if job.effective_date else '' }}">{% if job.age_days == 0 %}hoy{% elif job.age_days == 1 %}ayer{% else %}hace {{ job.age_days }} días{% endif %}</span> {% endif %}en {{ job.source }}
+{%- endmacro %}
+
+{% macro unscored(job) -%}
+{% if job.scoring_status == 'filtered_out' %}Descartada por tus reglas{% if job.prefilter_reason %}: {{ job.prefilter_reason | replace('(unknown)', '(modalidad sin indicar)') }}{% endif %}
+{% elif job.score_total is none %}{{ {
+  'pending_prefilter': 'Pendiente de pasar por tus reglas.',
+  'pending_score': 'Pendiente de puntuar. Entrará en uno de los próximos lotes.',
+  'score_failed': 'La IA no pudo puntuarla. Se reintentará cuando pulses «Puntuar pendientes».',
+}.get(job.scoring_status, 'Sin puntuar.') }}{% endif %}
+{%- endmacro %}
+
+{% macro cap(job, detail) %}<p class="measure mt-2">Sumaría {{ "%.0f"|format(detail.raw) }}, pero se queda en {{ "%.0f"|format(job.score_total) }} porque {{ detail.cap_reason }}.</p>{% endmacro %}
+
+{% macro notices(message, error) %}
+{% if message %}<p class="notice mt-4" role="status">{{ message }}</p>{% endif %}
+{% if error %}<p class="notice notice-error mt-4" role="alert">{{ error }}</p>{% endif %}
+{% endmacro %}
+
+{% macro bullets(items, empty) %}
+{% if items %}<ul class="list-disc space-y-2 pl-5">{% for item in items %}<li class="break-words">{{ item }}</li>{% endfor %}</ul>
+{% else %}<p class="text-soft">{{ empty }}</p>{% endif %}
+{% endmacro %}

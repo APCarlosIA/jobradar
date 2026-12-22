@@ -15,7 +15,7 @@
     <div class="page">
       <a href="/" class="font-bold">Job Radar</a>
       <nav aria-label="Principal">
-        {% for href, label in [("/", "Ofertas"), ("/gaps", "Gaps y proyectos"), ("/market", "Mercado"), ("/profile", "Perfil")] %}
+        {% for href, label in [("/", "Ofertas"), ("/gaps", "Carencias"), ("/market", "Mercado"), ("/profile", "Perfil")] %}
         <a href="{{ href }}" {% if path == href %}aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>
