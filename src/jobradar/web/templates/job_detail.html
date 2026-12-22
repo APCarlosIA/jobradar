@@ -1,161 +1,117 @@
 {% extends "base.html" %}
+{% import "partials/macros.html" as ui %}
 {% block title %}{{ job.title }} — Job Radar{% endblock %}
 
 {% block content %}
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <a href="/" data-back-to-list class="text-sm text-soft hover:text-ink">&larr; Volver al radar</a>
-    {% if job.canonical_url %}
-    <a href="{{ job.canonical_url }}" target="_blank" rel="noopener noreferrer"
-       class="text-sm px-3 py-1.5 rounded bg-track hover:bg-line text-ink border border-edge">
-      Abrir oferta original &nearr;
-    </a>
-    {% endif %}
+{% set detail = breakdowns.get(job.id) %}
+<a href="/" data-back-to-list class="link inline-flex min-h-11 items-center">Volver a las ofertas</a>
+
+<div class="mt-2 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+  <div class="min-w-0 max-w-full lg:max-w-4xl">
+    <h1 class="break-words">{{ job.title }}</h1>
+    <p class="mt-2 break-words text-lg text-soft">{{ ui.place(job) }}</p>
+    <p class="break-words text-soft">{% if job.salary_min or job.salary_max %}<span class="text-ink">{{ ui.salary(job) }}</span>, {% endif %}{{ ui.age(job) }}</p>
   </div>
+  {% if job.canonical_url %}
+  <a href="{{ job.canonical_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-main">Ver la oferta original<span class="sr-only"> (se abre en otra pestaña)</span></a>
+  {% endif %}
+</div>
 
-  <div class="bg-board border border-line rounded p-6">
-    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-ink">{{ job.title }}</h1>
-        <p class="text-soft mt-1">
-          <span class="text-ink font-medium">{{ job.company }}</span>
-          · {{ job.location }} · <span class=" text-sm">{{ job.remote_type }}</span>
-          · <span class=" text-sm">{{ job.source }}</span>
-          {% if job.age_days is not none %}
-          · <span class=" text-sm">{% if job.age_days == 0 %}hoy{% else %}hace {{ job.age_days }} días{% endif %}</span>
-          {% endif %}
-        </p>
-        {% if job.salary_min %}
-        <p class="text-sm text-ink mt-2">
-          Salario: <span class="">{{ job.salary_min }} - {{ job.salary_max or '?' }} {{ job.salary_currency }}</span>
-          {% if job.salary_is_estimated %}<span class="text-sm text-chalk">(Estimado)</span>{% endif %}
-        </p>
-        {% endif %}
-      </div>
+{{ ui.notices(banner_message, gen_error) }}
 
-      {% if job.score_total is not none %}
-      <div class="text-right shrink-0">
-        <div class="text-nota font-bold text-ink">{{ "%.0f"|format(job.score_total) }}</div>
-        <div class="text-sm text-soft">{{ job.verdict or '' }} · via {{ job.scored_by_provider }}</div>
-      </div>
-      {% endif %}
-    </div>
-
-    {% if job.comparison_sentence %}
-    <p class="mt-4 text-sm text-ink border-l-2 border-edge pl-3 py-1 bg-track rounded-r">
-      {{ job.comparison_sentence }}
-    </p>
-    {% endif %}
-
-    {% if job.subscores %}
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5">
-      {% for k, v in job.subscores.items() %}
-      <div class="bg-deep border border-edge rounded p-3">
-        <div class="text-sm text-soft">{{ k.replace('_', ' ') }}</div>
-        <div class="text-lg font-semibold text-ink mt-1">{{ v }}/100</div>
-      </div>
-      {% endfor %}
+<section aria-label="Nota" class="mt-8 border-t-2 border-ink pt-5">
+  {% if prefs_error %}
+  <p class="notice notice-error mb-4">No se puede leer profile/preferences.yaml, así que faltan los criterios de la nota. Corrige el archivo y recarga la página.</p>
+  {% elif scores_outdated %}
+  <p class="notice mb-4">Has cambiado tus pesos o empresas favoritas. La nota se actualizará la próxima vez que puntúes.</p>
+  {% endif %}
+  <div class="score {% if detail and detail.cap_reason %}capped{% endif %}">
+    {% if job.score_total is not none %}
+    <div>
+      <span class="nota"><span class="sr-only">Nota </span>{{ "%.0f"|format(job.score_total) }}</span>
+      {% if job.verdict %}<span class="{% if job.verdict == 'aplicar' %}text-chalk{% else %}text-soft{% endif %}">{{ job.verdict | capitalize }}</span>{% endif %}
     </div>
     {% endif %}
-
-    <div class="grid md:grid-cols-3 gap-4 mt-6 text-sm">
-      <div class="bg-deep border border-edge rounded p-4">
-        <h3 class="font-medium text-ink mb-2">Razones</h3>
-        <ul class="list-disc list-inside space-y-1 text-ink">
-          {% for r in job.reasons %}<li>{{ r }}</li>{% else %}<li class="text-soft">Sin datos</li>{% endfor %}
-        </ul>
-      </div>
-      <div class="bg-deep border border-edge rounded p-4">
-        <h3 class="font-medium text-chalk mb-2">Riesgos</h3>
-        <ul class="list-disc list-inside space-y-1 text-ink">
-          {% for r in job.risks %}<li>{{ r }}</li>{% else %}<li class="text-soft">Ninguno detectado</li>{% endfor %}
-        </ul>
-      </div>
-      <div class="bg-deep border border-edge rounded p-4">
-        <h3 class="font-medium text-alert mb-2">Skills que faltan</h3>
-        <ul class="list-disc list-inside space-y-1 text-ink">
-          {% for s in job.skills_missing %}<li>{{ s }}</li>{% else %}<li class="text-soft">Ninguna</li>{% endfor %}
-        </ul>
-      </div>
+    <div class="min-w-0">
+      {% if detail and criteria %}{{ ui.cells(detail, criteria, labels=true) }}{% endif %}
+      {% if detail and detail.cap_reason %}{{ ui.cap(job, detail) }}{% endif %}
+      {% if detail and detail.favorite_bonus %}<p class="mt-2">Incluye un extra por ser una de tus empresas favoritas.</p>{% endif %}
+      {% set why = ui.unscored(job) %}
+      {% if why %}<p class="measure">{{ why }}</p>{% endif %}
+      {% if job.comparison_sentence %}<p class="measure mt-3 text-lg">{{ job.comparison_sentence }}</p>{% endif %}
+      {% if job.scored_by_provider %}<p class="mt-2 text-sm text-soft">Puntuada con {{ job.scored_by_provider | capitalize }}</p>{% endif %}
     </div>
   </div>
+</section>
 
-  <div class="grid md:grid-cols-2 gap-6">
-    <form method="post" action="/jobs/{{ job.id }}/status" class="bg-board border border-line rounded p-5 space-y-4">
-      <h2 class="text-base font-semibold text-ink">Estado Kanban y Notas</h2>
-      <div>
-        <label for="kanban_status" class="block text-sm text-soft mb-1">Estado</label>
-        <select id="kanban_status" name="kanban_status" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">
-          {% for st in kanban_states %}
-          <option value="{{ st }}" {% if job.kanban_status == st %}selected{% endif %}>{{ st }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
-        <label for="notes" class="block text-sm text-soft mb-1">Notas personales</label>
-        <textarea id="notes" name="notes" rows="4" class="w-full px-3 py-2 rounded bg-deep border border-edge text-sm text-ink">{{ job.notes }}</textarea>
-      </div>
-      <button type="submit" class="px-4 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
-        Guardar estado y notas
-      </button>
-    </form>
+<div class="with-aside mt-10">
+  {% if job.score_total is not none %}
+  <section aria-label="Análisis de la IA" class="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+    <div>
+      <h2>A favor</h2>
+      {{ ui.bullets(job.reasons, 'La IA no indicó razones.') }}
+    </div>
+    <div>
+      <h2>Riesgos</h2>
+      {{ ui.bullets(job.risks, 'Ninguno detectado.') }}
+    </div>
+    <div class="sm:col-span-2">
+      <h2>Te falta</h2>
+      {{ ui.bullets(job.skills_missing, 'Nada de lo que piden.') }}
+    </div>
+  </section>
+  {% endif %}
 
-    <div class="bg-board border border-line rounded p-5 space-y-4">
-      <h2 class="text-base font-semibold text-ink">Material de candidatura (solo hechos reales)</h2>
-      {% if banner_message %}
-      <div class="text-sm text-ink bg-track border border-edge rounded p-2.5">{{ banner_message }}</div>
-      {% endif %}
-      {% if gen_error %}
-      <div class="text-sm text-alert bg-track border border-alert rounded p-2.5">{{ gen_error }}</div>
-      {% endif %}
-      <form method="post" action="/jobs/{{ job.id }}/generate" id="doc-gen-form" class="flex flex-wrap gap-2 items-center">
-        <select name="provider_name" aria-label="Proveedor LLM" class="px-2.5 py-2 rounded bg-deep border border-edge text-sm text-ink">
-          <option value="gemini" {% if default_provider == 'gemini' %}selected{% endif %}>Gemini API</option>
-          <option value="agy" {% if default_provider == 'agy' %}selected{% endif %}>Agy CLI</option>
-          <option value="groq" {% if default_provider == 'groq' %}selected{% endif %}>Groq API</option>
-        </select>
-        <button type="submit" formaction="/jobs/{{ job.id }}/quick-pack"
-                class="px-3 py-2 rounded bg-ink hover:bg-chalk text-sm font-medium text-deep">
-          Pack rápido (Carta + CV)
-        </button>
-        <button type="submit" name="doc_type" value="cover_letter"
-                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
-          Generar carta
-        </button>
-        <button type="submit" name="doc_type" value="adapted_cv"
-                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-ink border border-edge">
-          Adaptar CV
-        </button>
-        <button type="submit" name="doc_type" value="gap_plan"
-                class="px-3 py-2 rounded bg-track hover:bg-line text-sm text-chalk border border-edge">
-          Plan de gaps
-        </button>
+  <form method="post" action="/jobs/{{ job.id }}/status" class="aside space-y-4">
+    <h2>Seguimiento</h2>
+    <label class="field"><span>Estado</span>
+      <select id="kanban_status" name="kanban_status" class="input">
+        {% for st in kanban_states %}
+        <option value="{{ st }}" {% if job.kanban_status == st %}selected{% endif %}>{{ st | capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>Notas</span>
+      <textarea id="notes" name="notes" rows="5" class="input">{{ job.notes }}</textarea>
+    </label>
+    <button type="submit" class="btn w-full">Guardar estado y notas</button>
+  </form>
+
+  <div class="min-w-0 space-y-10">
+    <section>
+      <h2>Prepara tu candidatura</h2>
+      <p class="measure text-soft">La IA escribe a partir de tu perfil, sin inventar experiencia. Revisa el texto antes de enviarlo.</p>
+      <form method="post" action="/jobs/{{ job.id }}/generate" id="doc-gen-form" class="mt-4 flex flex-wrap gap-3">
+        <span class="flex w-full gap-1 sm:w-auto">
+          <button type="submit" formaction="/jobs/{{ job.id }}/quick-pack" class="btn grow">Preparar carta y CV</button>
+          <select name="provider_name" aria-label="Proveedor de IA" class="input !w-auto">{{ ui.providers(default_provider) }}</select>
+        </span>
+        <button type="submit" name="doc_type" value="cover_letter" class="btn">Solo la carta</button>
+        <button type="submit" name="doc_type" value="adapted_cv" class="btn">Solo el CV</button>
+        <button type="submit" name="doc_type" value="gap_plan" class="btn">Plan para lo que te falta</button>
       </form>
 
+      {% set doc_names = {'cover_letter': 'Carta de presentación', 'adapted_cv': 'CV adaptado', 'gap_plan': 'Plan para lo que te falta'} %}
       {% for doc in docs %}
-      <div class="bg-deep border border-edge rounded p-3 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-sm text-soft">{{ doc.doc_type }} · via {{ doc.provider }}</div>
-          <div class="flex items-center gap-2 text-sm">
-            <button type="button" data-copy-target="doc-content-{{ doc.id }}"
-                    class="px-2 py-0.5 rounded bg-track hover:bg-line text-ink border border-edge">
-              Copiar
-            </button>
-            <a href="/jobs/{{ job.id }}/docs/{{ doc.id }}/download"
-               class="px-2 py-0.5 rounded bg-track hover:bg-line text-ink border border-edge">
-              Descargar .md
-            </a>
-          </div>
+      <details class="mt-4 border-t border-line" {% if loop.first %}open{% endif %}>
+        <summary>{{ doc_names.get(doc.doc_type, doc.doc_type) }}, con {{ doc.provider | capitalize }}</summary>
+        <div class="flex flex-wrap gap-3 py-2">
+          <button type="button" data-copy-target="doc-content-{{ doc.id }}" class="btn">Copiar</button>
+          <a href="/jobs/{{ job.id }}/docs/{{ doc.id }}/download" class="btn">Descargar .md</a>
         </div>
-        <pre id="doc-content-{{ doc.id }}" class="whitespace-pre-wrap text-sm text-ink font-sans leading-relaxed">{{ doc.content_md }}</pre>
-      </div>
+        <pre id="doc-content-{{ doc.id }}" class="measure whitespace-pre-wrap break-words py-2 font-sans">{{ doc.content_md }}</pre>
+      </details>
       {% endfor %}
-    </div>
-  </div>
+    </section>
 
-  <div class="bg-board border border-line rounded p-5">
-    <h2 class="text-base font-semibold text-ink mb-2">Descripción original</h2>
-    <p class="text-sm text-ink whitespace-pre-line leading-relaxed">{{ job.description }}</p>
+    <section>
+      <h2>Descripción de la oferta</h2>
+      {% if job.description %}
+      <p class="measure whitespace-pre-line break-words">{{ job.description }}</p>
+      {% else %}
+      <p class="text-soft">No se guardó la descripción. Consúltala en la oferta original.</p>
+      {% endif %}
+    </section>
   </div>
 </div>
 {% endblock %}
