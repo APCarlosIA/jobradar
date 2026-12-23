@@ -11,6 +11,13 @@
 *.db
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Archivos personales
+/ofertas.csv
+/informe.md
 
 # Python / uv
 .venv/

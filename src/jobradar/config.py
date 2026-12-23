@@ -1,18 +1,38 @@
 """Configuración centralizada de Job Radar (.env y rutas locales)."""
 
+import os
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
+def resolve_paths(source_root: Path, package_dir: Path, env: Mapping[str, str]) -> tuple[Path, Path]:
+    """Devuelve (datos, recursos): desde un checkout ambos son la raíz; instalado, `~/.joboffers` y `_data`."""
+    checkout = (source_root / "pyproject.toml").is_file()
+    resources = source_root if checkout else package_dir / "_data"
+    home = env.get("JOBOFFERS_HOME")
+    if home:
+        # Absoluta: el lanzador cambia de carpeta y una ruta relativa acabaría en otro sitio.
+        return Path(home).expanduser().absolute(), resources
+    return (source_root if checkout else Path.home() / ".joboffers"), resources
+
+
+_PACKAGE_DIR = Path(__file__).resolve().parent
+DATA_DIR, RESOURCE_DIR = resolve_paths(_PACKAGE_DIR.parent.parent, _PACKAGE_DIR, os.environ)
+ENV_FILE = DATA_DIR / ".env"
+
+
+def ensure_data_dir() -> None:
+    """Crea la carpeta de datos solo para el usuario; si ya existe no toca sus permisos."""
+    DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 class Settings(BaseSettings):
     """Configuración cargada desde variables de entorno y archivo .env."""
 
     model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -20,7 +40,7 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
     app_auth_token: str = ""
-    database_url: str = f"sqlite:///{BASE_DIR / 'jobradar.db'}"
+    database_url: str = f"sqlite:///{DATA_DIR / 'jobradar.db'}"
 
     default_llm_provider: str = "gemini"
     max_score_batches: int = 3
@@ -58,10 +78,10 @@ class Settings(BaseSettings):
     imap_folder: str = "INBOX"
     imap_delete_processed: bool = False
 
-    profile_dir: Path = BASE_DIR / "profile"
-    inbox_dir: Path = BASE_DIR / "inbox"
-    config_dir: Path = BASE_DIR / "config"
-    fixtures_dir: Path = BASE_DIR / "fixtures"
+    profile_dir: Path = DATA_DIR / "profile"
+    inbox_dir: Path = DATA_DIR / "inbox"
+    config_dir: Path = RESOURCE_DIR / "config"
+    fixtures_dir: Path = RESOURCE_DIR / "fixtures"
 
 
 @lru_cache(maxsize=1)

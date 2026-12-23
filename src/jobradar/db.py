@@ -6,7 +6,7 @@ import logging
 from sqlalchemy import create_engine, event, text, update
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from jobradar.config import get_settings
+from jobradar.config import ensure_data_dir, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +143,7 @@ def ensure_fts5_index(engine) -> None:
 
 def init_db(database_url: str | None = None) -> None:
     """Crea todas las tablas definidas en Base.metadata, aplica migraciones y asegura FTS5."""
+    ensure_data_dir()
     from jobradar import models  # noqa: F401
 
     engine = get_engine(database_url)

@@ -2,15 +2,32 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from jobradar.config import get_settings
+# Antes de importar jobradar: config fija las rutas al importarse y no deben ser las reales.
+_HOME = Path(tempfile.mkdtemp(prefix="joboffers-tests-")).resolve()
+os.environ["JOBOFFERS_HOME"] = str(_HOME)
+for _name in list(os.environ):
+    _key = _name.upper()
+    if _key.startswith("LLM_") or _key.endswith("_API_KEY") or _key in {"DEFAULT_LLM_PROVIDER", "DATABASE_URL"}:
+        del os.environ[_name]
+
+from jobradar.config import get_settings  # noqa: E402
+
+
+def pytest_unconfigure() -> None:
+    shutil.rmtree(_HOME, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
 def _isolate_local_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Nunca ENV_FILE: si el aislamiento fallara, se borraría el .env real.
+    (_HOME / ".env").unlink(missing_ok=True)
     default_profile = tmp_path / "_default_profile"
     monkeypatch.setenv("PROFILE_DIR", str(default_profile))
     # Perfil mínimo para que scoring/generación no se bloqueen por "perfil vacío"

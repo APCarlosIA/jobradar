@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
 import subprocess
 import sys
 import threading
 import time
 import webbrowser
 
+import httpx
 import uvicorn
 
-from jobradar.config import BASE_DIR, get_settings
+from jobradar.config import DATA_DIR, ENV_FILE, ensure_data_dir, get_settings
 from jobradar.db import (
     get_engine,
     get_session_factory,
@@ -40,27 +42,55 @@ def cmd_serve() -> int:
     return 0
 
 
+def _port_busy(port: int) -> bool:
+    # Conectar, no enlazar: un puerto en TIME_WAIT tras reiniciar no cuenta como ocupado.
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _open_url(url: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.run(["open", url], check=False)
+    else:
+        webbrowser.open(url)
+
+
+def _open_when_ready(url: str, token: str, timeout: float = 30.0) -> None:
+    """Abre el navegador cuando `/health` responde; pasado el plazo, se rinde."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            # trust_env=False: un proxy del sistema no debe interceptar 127.0.0.1
+            ready = httpx.get(f"{url}/health", timeout=1, trust_env=False).status_code == 200
+        except httpx.HTTPError:
+            ready = False
+        if ready:
+            if token:
+                from jobradar.web.app import mint_login_ticket  # mismo proceso que uvicorn
+
+                url = f"{url}/?ticket={mint_login_ticket()}"
+            _open_url(url)
+            return
+        time.sleep(0.2)
+    print(f"El servidor tarda en responder. Ábrelo a mano: {url}")
+
+
 def cmd_launch() -> int:
-    """Comando global `joboffers`: inicializa DB, abre el navegador y lanza la web."""
-    os.chdir(BASE_DIR)
-    cmd_init_db()
+    """Comando global `joboffers`: inicializa DB, lanza la web y abre el navegador."""
     settings = get_settings()
     url = f"http://127.0.0.1:{settings.port}"
+    if _port_busy(settings.port):
+        print(
+            f"El puerto {settings.port} ya está ocupado. Cierra el programa que lo usa o elige otro "
+            f"con PORT=<número>, como variable de entorno o en {ENV_FILE}."
+        )
+        return 1
+    ensure_data_dir()
+    os.chdir(DATA_DIR)  # los DATABASE_URL relativos se resuelven contra la carpeta de datos
+    cmd_init_db()
     print(f"Iniciando Job Radar en {url} ...")
-    open_url = url
-    if settings.app_auth_token.strip():
-        from jobradar.web.app import mint_login_ticket  # mismo proceso que uvicorn
-
-        open_url = f"{url}/?ticket={mint_login_ticket()}"
-
-    def _open_browser() -> None:
-        time.sleep(1.2)
-        if sys.platform == "darwin":
-            subprocess.run(["open", open_url], check=False)
-        else:
-            webbrowser.open(open_url)
-
-    threading.Thread(target=_open_browser, daemon=True).start()
+    threading.Thread(target=_open_when_ready, args=(url, settings.app_auth_token.strip()), daemon=True).start()
     uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False, access_log=False)
     return 0
 

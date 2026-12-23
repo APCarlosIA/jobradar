@@ -40,3 +40,14 @@ jobs:
           IMAP_USER: ""
           IMAP_PASSWORD: ""
         run: pytest -v
+
+      - name: Install the wheel in a clean environment and run it elsewhere
+        run: |
+          pip install build
+          python -m build --outdir "$RUNNER_TEMP/dist"
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+          mkdir "$RUNNER_TEMP/elsewhere"
+          cd "$RUNNER_TEMP/elsewhere"
+          JOBOFFERS_HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/venv/bin/python" -m jobradar init-db | tee out.txt
+          grep -q "ejemplo cargadas: 5" out.txt
