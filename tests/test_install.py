@@ -54,22 +54,33 @@ def test_home_override(tmp_path, monkeypatch) -> None:
     assert config.resolve_paths(root, pkg, {"JOBOFFERS_HOME": "~/j"})[0] == tmp_path / "j"
 
 
-def test_init_db_creates_private_data_dir(tmp_path) -> None:
+def _run_cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
         "JOBOFFERS_HOME": "~/nueva/casa",
         "PYTHONPATH": str(ROOT / "src"),
     }
-    res = subprocess.run(
-        [sys.executable, "-m", "jobradar", "init-db"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60
+    return subprocess.run(
+        [sys.executable, "-m", "jobradar", *args], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60
     )
+
+
+def test_init_db_creates_private_data_dir(tmp_path) -> None:
+    res = _run_cli(tmp_path, "init-db")
     assert res.returncode == 0, res.stderr
     assert "ejemplo cargadas: 5" in res.stdout
     data = tmp_path / "nueva" / "casa"
     assert data.stat().st_mode & 0o777 == 0o700
     with sqlite3.connect(data / "jobradar.db") as db:
         assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 5
+
+
+def test_profile_build_creates_private_data_dir(tmp_path) -> None:
+    res = _run_cli(tmp_path, "profile", "build")
+    data = tmp_path / "nueva" / "casa"
+    assert data.is_dir(), res.stderr
+    assert data.stat().st_mode & 0o777 == 0o700
 
 
 def _forbid_launch(monkeypatch) -> list:

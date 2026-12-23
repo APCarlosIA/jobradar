@@ -152,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "profile" and args.profile_action == "build":
         from jobradar.profile.builder import build_profile_summary
 
+        ensure_data_dir()  # sin init_db: si no, `profile/` crearía la carpeta con permisos abiertos
         summary = build_profile_summary()
         print(f"Perfil generado: {len(summary.skills)} skills, seniority={summary.seniority}")
         return 0
