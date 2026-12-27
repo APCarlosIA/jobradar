@@ -36,7 +36,7 @@ Añade una prueba si cambias el comportamiento. Las pruebas usan carpetas tempor
 
 Usa una API o un RSS públicos y respeta sus condiciones.
 
-1. Crea un módulo en [`src/jobradar/sources`](src/jobradar/sources) con una clase que herede de `JobSource` y cuyo `fetch()` devuelva una lista de `RawJob`. [`arbeitnow.py`](src/jobradar/sources/arbeitnow.py) es un ejemplo corto.
+1. Crea un módulo en [`src/jobradar/sources`](src/jobradar/sources) con una clase que herede de `JobSource`, con un atributo de clase `name` propio y cuyo `fetch()` devuelva una lista de `RawJob`. [`arbeitnow.py`](src/jobradar/sources/arbeitnow.py) es un ejemplo corto.
 2. Añádela a `get_default_sources()` en [`pipeline.py`](src/jobradar/ingestion/pipeline.py).
 3. Si necesita clave, decláralo en [`config.py`](src/jobradar/config.py) y en [`.env.example`](.env.example), y devuelve una lista vacía cuando falte.
 4. Prueba la conversión con una respuesta simulada, como en [`test_sources.py`](tests/test_sources.py).

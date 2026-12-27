@@ -45,7 +45,7 @@ Tus datos están en `~/.joboffers`: perfil, base de datos y claves. Desinstalar 
 4. En **Ofertas**, pulsa **Buscar ofertas nuevas**. La búsqueda sigue en segundo plano mientras usas la aplicación.
 5. Pulsa **Puntuar pendientes**. Se puntúa por lotes; si quedan ofertas, vuelve a pulsar.
 
-Al principio verás cinco ofertas de ejemplo. Desaparecen cuando llegan las primeras reales. Un PDF escaneado no contiene texto: en ese caso, pega el CV.
+Al principio verás cinco ofertas de ejemplo. Desaparecen cuando una búsqueda trae ofertas. Un PDF escaneado no contiene texto: en ese caso, pega el CV.
 
 ## Elegir la IA
 
@@ -75,15 +75,15 @@ Los [modelos «cloud» de Ollama](https://docs.ollama.com/cloud) se ejecutan en 
 
 ### Antigravity CLI
 
-Instala `agy` e inicia sesión antes de elegirlo. Job Radar ejecuta el programa oficial sin leer tus credenciales, solo cuando pulsas un botón y con un lote por pulsación.
+Instala `agy` e inicia sesión antes de elegirlo. Job Radar ejecuta el programa oficial sin leer tus credenciales, solo cuando pulsas un botón. Al puntuar, cada pulsación envía un único lote.
 
 Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas el 27 de diciembre de 2026, permiten usar la CLI en modo no interactivo. Prohíben usar sus credenciales fuera del programa oficial y convertirlo en un simple intermediario para acceder al modelo desde otro sistema. Si las incumples, Google puede suspender tu acceso a Antigravity. También puede usar lo que envías para mejorar sus productos, salvo que lo desactives en los ajustes. Lee las condiciones y decide si tu uso encaja; este proyecto no puede asegurártelo.
 
 ## Privacidad
 
-**Qué recibe la IA.** Solo la que elijas, o la que selecciones junto al botón. Antes del envío se ocultan tu nombre, correo, teléfono, dirección, DNI o NIE y la dirección de tu perfil de LinkedIn. Es una búsqueda de patrones y puede fallar: revisa que tu CV no incluya nada que no quieras enviar.
+**Qué recibe la IA.** Solo la que elijas, o la que selecciones junto al botón. Antes del envío se ocultan en tu CV, LinkedIn, proyectos y enfoque de los proyectos: tu nombre, entero o por partes, el correo, el teléfono, el DNI o NIE, la dirección de tu perfil de LinkedIn y las líneas con una dirección postal. Es una búsqueda de patrones y puede fallar: revisa que tu CV no incluya nada que no quieras enviar.
 
-**Qué no se oculta.** El resto del CV, LinkedIn y proyectos, incluidos los enlaces a GitHub, y lo que escribas en el perfil: sueldos, ciudad y puesto actual. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar.
+**Qué no se oculta.** El resto de esos textos. En particular, los enlaces a GitHub con tu usuario, aunque contenga tu nombre, otras webs y nombres de usuario, los apodos y las direcciones con un formato poco habitual o repartidas en varias líneas. Una parte del nombre que también es una palabra corriente («Rosa», «Gil») solo se oculta si empieza por mayúscula. Tus preferencias se envían tal como las escribes: sueldos, ciudad, puesto actual y el resto. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar.
 
 **Qué reciben las fuentes.** Jobicy recibe los puestos o tecnologías que buscas. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. Ninguna recibe tu CV.
 
@@ -107,7 +107,7 @@ Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos
 
 Las claves de las fuentes, el correo, los avisos por Telegram y la búsqueda automática se configuran en `~/.joboffers/.env`; créalo si no existe. [`.env.example`](.env.example) explica cada variable. Reinicia la aplicación después de cambiarlo.
 
-La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática, si hay ofertas que avisar.
+La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Se repite cada 6 horas, y la primera llega pasado ese tiempo, no al arrancar; `AUTO_REFRESH_HOURS` lo cambia. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática, si hay ofertas que avisar.
 
 ## Docker
 
@@ -126,7 +126,7 @@ Dentro del contenedor, `127.0.0.1` es el propio contenedor, no tu equipo. Por es
 
 - La nota es la opinión de un modelo sobre un texto. Sirve para ordenar, no para decidir por ti.
 - Muchas ofertas no publican salario. La IA lo estima y aparece como «(estimado)».
-- La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos.
+- La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos. Sin ese límite van los enlaces a GitHub, al redactar documentos y proponer proyectos, y las ocho primeras líneas de tus proyectos, al proponer otros.
 - Las cartas y los CV son borradores. Se le pide que no invente experiencia, pero nada lo comprueba después.
 - La lista de empresas se instala con el programa. Para cambiarla, trabaja desde un clon del repositorio.
 
@@ -138,8 +138,9 @@ flowchart LR
     D --> B[("SQLite")]
     B --> R["Reglas locales"]
     R --> P["Puntuación por lotes"]
-    C["CV, LinkedIn y preferencias"] --> A["Ocultar datos personales"]
+    C["CV, LinkedIn y proyectos"] --> A["Ocultar datos personales"]
     A --> P
+    PR["Preferencias"] --> P
     P <--> IA["IA elegida"]
     P --> B
     B --> W["Web local"]
@@ -153,7 +154,7 @@ Es una aplicación FastAPI con plantillas Jinja2, HTMX y SQLite. El código est�
 - **La IA puntúa los criterios y el código calcula la nota.** El modelo da cinco puntuaciones; los pesos y los topes se aplican aparte. Cambiar los pesos recalcula las notas sin volver a llamar a la IA.
 - **Un solo destino para el perfil.** Si la IA elegida falla o no existe, se muestra un error. Nunca se prueba con otra, porque enviaría el perfil a quien no has elegido.
 - **Las ofertas son datos no fiables.** Su texto viaja marcado y separado de las instrucciones, para reducir el riesgo de que una oferta manipule la nota.
-- **Las respuestas se validan una a una.** Un elemento mal formado no invalida el resto del lote.
+- **Las notas se validan una a una.** Al puntuar, un elemento mal formado no invalida el resto del lote.
 - **Descargas en paralelo y escritura en serie.** SQLite admite un solo escritor. Si una fuente falla, las demás continúan.
 - **Servidor local con defensas de web pública.** Comprueba el origen de cada formulario y el nombre del host, porque otra página abierta en tu navegador podría intentar enviarle peticiones.
 - **HTMX y CSS ya compilado.** No hace falta Node para instalar ni desarrollar, y la interfaz no carga nada de terceros.
