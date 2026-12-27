@@ -14,16 +14,16 @@ def test_parse_linkedin_alert_eml_fixture() -> None:
     jobs = parse_linkedin_eml(fixture.read_bytes())
 
     assert len(jobs) == 2
-    assert jobs[0].title == "Applied AI Engineer (Python & Agents)"
-    assert jobs[0].company == "Acme AI Product"
-    assert "Valencia" in jobs[0].location
+    assert jobs[0].title == "Data Analyst (SQL & Reporting)"
+    assert jobs[0].company == "Acme Logistics"
+    assert "Zaragoza" in jobs[0].location
     assert jobs[0].remote_type == "hybrid"
     assert jobs[0].url is not None
     assert "4123456789" in jobs[0].url
     assert "trackingId" not in jobs[0].url
 
-    assert jobs[1].title == "LLM & RAG Developer"
-    assert jobs[1].company == "EuroRemote Labs"
+    assert jobs[1].title == "BI & Reporting Analyst"
+    assert jobs[1].company == "Ejemplo Remoto SL"
     assert jobs[1].remote_type == "remote"
 
 

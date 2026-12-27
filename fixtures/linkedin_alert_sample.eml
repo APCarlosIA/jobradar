@@ -1,24 +1,24 @@
 From: "LinkedIn Job Alerts" <jobalerts-noreply@linkedin.com>
 To: user@example.com
-Subject: "AI Engineer": 2 new jobs in Valencia, Spain
+Subject: "Data Analyst": 2 new jobs in Zaragoza, Spain
 MIME-Version: 1.0
 Content-Type: text/html; charset="UTF-8"
 
 <html>
 <body>
-  <p>Your job alert for AI Engineer in Valencia, Spain</p>
+  <p>Your job alert for Data Analyst in Zaragoza, Spain</p>
   <table>
     <tr>
       <td>
-        <a href="https://www.linkedin.com/comm/jobs/view/4123456789/?trackingId=abc123">Applied AI Engineer (Python &amp; Agents)</a>
-        <div>Acme AI Product</div>
-        <div>Valencia, Valencian Community, Spain (Hybrid)</div>
+        <a href="https://www.linkedin.com/comm/jobs/view/4123456789/?trackingId=abc123">Data Analyst (SQL &amp; Reporting)</a>
+        <div>Acme Logistics</div>
+        <div>Zaragoza, Aragon, Spain (Hybrid)</div>
       </td>
     </tr>
     <tr>
       <td>
-        <a href="https://www.linkedin.com/comm/jobs/view/4987654321/?trk=email">LLM &amp; RAG Developer</a>
-        <div>EuroRemote Labs</div>
+        <a href="https://www.linkedin.com/comm/jobs/view/4987654321/?trk=email">BI &amp; Reporting Analyst</a>
+        <div>Ejemplo Remoto SL</div>
         <div>Spain (Remote)</div>
       </td>
     </tr>
