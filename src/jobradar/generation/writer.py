@@ -27,8 +27,8 @@ def build_generation_messages(job: Job, summary: ProfileSummary, doc_type: str) 
     else:
         task = (
             "Elabora un plan accionable en Markdown (máx. 350 palabras) para cerrar los gaps de esta oferta "
-            "antes de aplicar y preparar la entrevista técnica (qué repasar, qué mini-demo o argumento preparar "
-            "desde los proyectos reales del candidato y cómo responder honestamente a cada gap)"
+            "antes de aplicar y preparar la entrevista (qué repasar, qué ejemplo práctico o argumento preparar "
+            "desde la experiencia y los proyectos reales del candidato y cómo responder honestamente a cada gap)"
         )
 
     profile_block = format_profile_sections(summary)
@@ -66,7 +66,7 @@ def build_generation_messages(job: Job, summary: ProfileSummary, doc_type: str) 
         f"- Seniority: {summary.seniority}\n"
         f"- Puesto actual: {summary.current_role_company}\n"
         f"- Ubicación: {summary.location}\n"
-        f"- Skills: {', '.join(summary.skills)}\n"
+        f"- Skills: {', '.join(summary.skills) or 'No indicadas'}\n"
         f"- Proyectos / GitHub: {', '.join(summary.github_links) or 'N/A'}\n"
         f"- Contexto completo por secciones:\n{profile_block}\n\n"
         f"{untrusted_job_block}"

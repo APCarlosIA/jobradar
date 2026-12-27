@@ -258,8 +258,8 @@ _CANONICAL = {
     }.items()
     for word in words.split()
 }
-_STOPWORDS = frozenset("de del la el los las y e o a en para con of the and or in for with".split())
-_SENIORITY = frozenset("senior junior mid ssr semisenior lead".split())
+_STOPWORDS = frozenset(["de", "del", "la", "el", "los", "las", "y", "e", "o", "a", "en", "para", "con", "of", "the", "and", "or", "in", "for", "with"])
+_SENIORITY = frozenset(["senior", "junior", "mid", "ssr", "semisenior", "lead"])
 
 
 def _canonical(raw: str) -> str:

@@ -74,7 +74,8 @@ def test_prefilter_recheck_keeps_requeued_pending_score(tmp_path: Path) -> None:
     with get_session_factory(db_url)() as db:
         db.add(_job(1, score_total=80.0, verdict="aplicar"))
         db.commit()
-        run_prefilter(db, Preferences(), recheck_existing=True)
+        prefs = Preferences(target_roles=["AI Engineer"], locations={"allowed_cities": ["Valencia"]})
+        run_prefilter(db, prefs, recheck_existing=True)
         assert db.query(Job).one().scoring_status == "pending_score"
     get_engine(db_url).dispose()
     _reset_engine()

@@ -16,9 +16,11 @@ GENDER_MARK_RE = re.compile(r"(?<=[^\W\d_]{3})[/(]-?(?:o/a|a/o|as?|os?|es|ora)\b
 
 
 class SalaryConfig(BaseModel):
-    current_gross_eur: int = 20000
-    min_target_gross_eur: int = 30000
-    three_year_goal_eur: int = 55000
+    """Sueldos brutos anuales; 0 significa «no indicado»."""
+
+    current_gross_eur: int = 0
+    min_target_gross_eur: int = 0
+    three_year_goal_eur: int = 0
 
 
 class WeightsConfig(BaseModel):
@@ -44,7 +46,7 @@ class WeightsConfig(BaseModel):
 
 class LocationsConfig(BaseModel):
     country: str = "España"
-    allowed_cities: list[str] = Field(default_factory=lambda: ["Valencia"])
+    allowed_cities: list[str] = Field(default_factory=list)
     allow_remote_spain: bool = True
     allow_remote_eu: bool = True
     remote_min_preference: str = "hybrid"
@@ -54,14 +56,14 @@ class RubricConfig(BaseModel):
     """Rúbrica personalizable para calibrar las 5 subpuntuaciones del LLM."""
 
     market_region: str = "Europa / UE"
-    target_seniority_range: str = "acorde al seniority real del candidato y sus proyectos"
-    seniority_dealbreaker: str = "brecha de seniority insalvable (ej. 5+ años por encima, Staff o Director)"
-    technical_focus_high: str = "ingeniería real con el stack objetivo del candidato"
-    technical_focus_mid: str = "rol híbrido con parte de ingeniería y parte de integración/orquestación"
-    technical_focus_low: str = "mantenimiento repetitivo o rol ajeno al stack objetivo"
-    company_growth_high: str = "empresa de producto tecnológico propio o startup con ingeniería fuerte"
-    company_growth_mid: str = "consultoría técnica especializada con código real o cliente final tecnológico"
-    company_growth_low: str = "consultoría body-shop de alta rotación o proyecto sin recorrido técnico"
+    target_seniority_range: str = "acorde a la experiencia real del candidato"
+    seniority_dealbreaker: str = "brecha de experiencia insalvable (ej. 5+ años por encima o un puesto directivo)"
+    technical_focus_high: str = "casi todo el trabajo es el que el candidato quiere hacer"
+    technical_focus_mid: str = "parte del trabajo es el que busca y parte no"
+    technical_focus_low: str = "tareas repetitivas o ajenas a lo que busca"
+    company_growth_high: str = "empresa sólida, con formación y recorrido profesional claro"
+    company_growth_mid: str = "empresa estable con recorrido limitado o poco definido"
+    company_growth_low: str = "alta rotación o puesto sin recorrido"
 
 
 class TechnologiesConfig(BaseModel):
@@ -72,13 +74,13 @@ class TechnologiesConfig(BaseModel):
 class AnonymizeConfig(BaseModel):
     enabled: bool = True
     candidate_name: str = ""
-    keep_city: str = "Valencia, España"
-    keep_current_role: str = "AI Engineer junior en Empresa Actual"
+    keep_city: str = ""
+    keep_current_role: str = ""
 
 
 class Preferences(BaseModel):
-    seniority: str = "Junior (~1 año de experiencia, Graduado en Ingeniería Informática)"
-    target_roles: list[str] = Field(default_factory=lambda: ["AI Engineer", "Applied AI Engineer"])
+    seniority: str = "Según la experiencia del CV"
+    target_roles: list[str] = Field(default_factory=list)
     locations: LocationsConfig = Field(default_factory=LocationsConfig)
     salary: SalaryConfig = Field(default_factory=SalaryConfig)
     weights: WeightsConfig = Field(default_factory=WeightsConfig)

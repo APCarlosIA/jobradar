@@ -1,24 +1,18 @@
 # Plantilla pública de preferencias (copia a profile/preferences.yaml y personaliza)
-seniority: "Mid Software / AI Engineer (2-4 años de experiencia)"
-target_roles:
-  - Software Engineer
-  - Backend Engineer
-  - AI Engineer
-  - Applied AI Engineer
+seniority: "Según la experiencia del CV"
+target_roles: []  # varias formas del mismo puesto: [Enfermera, Nurse]
 
 locations:
   country: "España"
-  allowed_cities:
-    - Madrid
-    - Barcelona
+  allowed_cities: []  # sin ciudades solo pasan ofertas en remoto
   allow_remote_spain: true
   allow_remote_eu: true
   remote_min_preference: hybrid  # remote | hybrid | onsite
 
-salary:
-  current_gross_eur: 30000
-  min_target_gross_eur: 40000
-  three_year_goal_eur: 65000
+salary:  # bruto anual; 0 = no indicado
+  current_gross_eur: 0
+  min_target_gross_eur: 0
+  three_year_goal_eur: 0
 
 weights:
   encaje_tecnico: 20
@@ -28,22 +22,13 @@ weights:
   crecimiento_producto: 15
 
 technologies:
-  want_more:
-    - Python
-    - FastAPI
-    - TypeScript
-    - AI Agents
-    - RAG
-    - Docker
-  want_less:
-    - Legacy maintenance
-    - Manual QA
+  want_more: []
+  want_less: []
 
 favorite_companies: []
 blacklist_companies: []
 
 dealbreakers:
-  - body-shop
   - unpaid internship
 
 max_age_days: 30
@@ -51,16 +36,16 @@ max_age_days: 30
 anonymize:
   enabled: true
   candidate_name: "Tu Nombre Completo"
-  keep_city: "Tu Ciudad, Tu País"
-  keep_current_role: "Software Engineer en Empresa Actual"
+  keep_city: ""
+  keep_current_role: ""
 
 rubric:
   market_region: "Europa / UE"
-  target_seniority_range: "acorde al seniority real del candidato y sus proyectos"
-  seniority_dealbreaker: "brecha de seniority insalvable (ej. 5+ años por encima, Staff o Director)"
-  technical_focus_high: "ingeniería real con el stack objetivo del candidato"
-  technical_focus_mid: "rol híbrido con parte de ingeniería y parte de integración/orquestación"
-  technical_focus_low: "mantenimiento repetitivo o rol ajeno al stack objetivo"
-  company_growth_high: "empresa de producto tecnológico propio o startup con ingeniería fuerte"
-  company_growth_mid: "consultoría técnica especializada con código real o cliente final tecnológico"
-  company_growth_low: "consultoría body-shop de alta rotación o proyecto sin recorrido técnico"
+  target_seniority_range: "acorde a la experiencia real del candidato"
+  seniority_dealbreaker: "brecha de experiencia insalvable (ej. 5+ años por encima o un puesto directivo)"
+  technical_focus_high: "casi todo el trabajo es el que el candidato quiere hacer"
+  technical_focus_mid: "parte del trabajo es el que busca y parte no"
+  technical_focus_low: "tareas repetitivas o ajenas a lo que busca"
+  company_growth_high: "empresa sólida, con formación y recorrido profesional claro"
+  company_growth_mid: "empresa estable con recorrido limitado o poco definido"
+  company_growth_low: "alta rotación o puesto sin recorrido"

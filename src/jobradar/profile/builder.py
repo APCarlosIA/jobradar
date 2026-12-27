@@ -1,10 +1,9 @@
-"""Construcción y caché de `profile/profile_summary.json`."""
+"""Construcción de `profile/profile_summary.json`."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import re
 from pathlib import Path
 
@@ -15,14 +14,12 @@ from jobradar.profile.extractor import load_raw_profile
 from jobradar.profile.preferences import Preferences, load_preferences
 from jobradar.profile.sanitizer import sanitize_profile_text
 
-logger = logging.getLogger(__name__)
-
 SKILL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Python", re.compile(r"\bpython\b", re.I)),
     (
         "AI Agents",
         re.compile(
-            r"\b(?:ai agents?|agentes?(?:\s+de\s+ia|\s+en\s+python|\s+conversacional(?:es)?|\s+faq)?|"
+            r"\b(?:ai agents?|agentes?\s+(?:(?:de\s+)?ia|en\s+python|conversacional(?:es)?|faq|aut[oó]nomos?|inteligentes?|mcp|llm)|"
             r"soluciones\s+agénticas|flujos\s+agénticos|agentic)\b",
             re.I,
         ),
@@ -55,9 +52,9 @@ class ProfileSummary(BaseModel):
     """Resumen estructurado y anonimizado del perfil para puntuar ofertas."""
 
     profile_hash: str
-    seniority: str = "Junior (~1 año de experiencia, Graduado en Ingeniería Informática)"
-    current_role_company: str = "AI Engineer junior en Empresa Actual"
-    location: str = "Valencia, España"
+    seniority: str = "Según la experiencia del CV"
+    current_role_company: str = "No indicado"
+    location: str = "No indicada"
     skills: list[str] = Field(default_factory=list)
     interests: list[str] = Field(default_factory=list)
     project_evidences: list[str] = Field(default_factory=list)
@@ -89,9 +86,15 @@ def format_profile_sections(
     return (summary.sanitized_context or "")[:fallback_limit]
 
 
-def _extract_skills(combined_text: str) -> list[str]:
+def _extract_skills(combined_text: str, want_more: list[str]) -> list[str]:
     found = [name for name, pattern in SKILL_PATTERNS if pattern.search(combined_text)]
-    return found
+    known = {name.lower() for name in found}
+    # Sin `\b`: «C» no debe casar con «C++» ni perderse «.NET»
+    return found + [
+        tech
+        for tech in want_more
+        if tech.lower() not in known and re.search(rf"(?<!\w){re.escape(tech)}(?![\w+#])", combined_text, re.I)
+    ]
 
 
 def _extract_github_links(text: str) -> list[str]:
@@ -134,7 +137,7 @@ def has_profile_text(profile_dir: Path | None = None) -> bool:
 def build_profile_summary(
     profile_dir: Path | None = None,
 ) -> ProfileSummary:
-    """Genera y cachea `profile/profile_summary.json` a partir del perfil local."""
+    """Genera y guarda `profile/profile_summary.json` a partir del perfil local."""
     settings = get_settings()
     pdir = profile_dir or settings.profile_dir
     pdir.mkdir(parents=True, exist_ok=True)
@@ -142,13 +145,16 @@ def build_profile_summary(
     prefs = load_preferences(pdir)
     raw = load_raw_profile(pdir)
 
+    current_role = prefs.anonymize.keep_current_role or "No indicado"
+    location = prefs.anonymize.keep_city or "No indicada"
+
     combined = "\n\n".join(
         part for part in (raw["cv"], raw["linkedin"], raw["projects"]) if part
     )
     if not combined:
         combined = (
-            f"Puesto actual: {prefs.anonymize.keep_current_role}. "
-            f"Ubicación: {prefs.anonymize.keep_city}. Sin CV ni proyectos cargados."
+            f"Puesto actual: {current_role}. "
+            f"Ubicación: {location}. Sin CV ni proyectos cargados."
         )
 
     if prefs.anonymize.enabled:
@@ -180,23 +186,13 @@ def build_profile_summary(
 
     phash = compute_profile_hash(sanitized, prefs)
     summary_path = pdir / "profile_summary.json"
-    if summary_path.exists():
-        try:
-            cached = ProfileSummary.model_validate_json(summary_path.read_text(encoding="utf-8"))
-            if cached.profile_hash == phash and (
-                cached.cv_text or cached.linkedin_text or cached.projects_text or not (sanitized_cv or sanitized_linkedin or sanitized_projects)
-            ):
-                return cached
-        except (ValueError, OSError) as exc:
-            logger.warning("No se pudo leer caché de profile_summary.json, regenerando: %s", exc)
-
     summary = ProfileSummary(
         profile_hash=phash,
         seniority=prefs.seniority,
-        current_role_company=prefs.anonymize.keep_current_role,
-        location=prefs.anonymize.keep_city,
-        skills=_extract_skills(sanitized),
-        interests=prefs.technologies.want_more or ["AI Agents", "Python", "Fine-tuning", "LLM Inference"],
+        current_role_company=current_role,
+        location=location,
+        skills=_extract_skills(sanitized, prefs.technologies.want_more),
+        interests=prefs.technologies.want_more,
         project_evidences=_extract_project_lines(sanitized_projects),
         github_links=_extract_github_links(sanitized),
         cv_text=sanitized_cv,

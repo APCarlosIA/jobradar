@@ -9,6 +9,15 @@ from jobradar.profile.preferences import Preferences
 from jobradar.scoring.prefilter import evaluate_prefilter
 
 
+def _ai_prefs(**kwargs) -> Preferences:
+    """Persona que busca IA y vive en Valencia."""
+    defaults = {
+        "target_roles": ["AI Engineer", "Applied AI Engineer"],
+        "locations": {"allowed_cities": ["Valencia"]},
+    }
+    return Preferences(**{**defaults, **kwargs})
+
+
 def _make_job(**kwargs) -> Job:
     defaults = {
         "source": "remoteok",
@@ -24,7 +33,7 @@ def _make_job(**kwargs) -> Job:
 
 
 def test_prefilter_rejects_blacklisted_company() -> None:
-    prefs = Preferences(blacklist_companies=["BodyShop Corp"])
+    prefs = _ai_prefs(blacklist_companies=["BodyShop Corp"])
     job = _make_job(company="BodyShop Corp")
     passed, reason = evaluate_prefilter(job, prefs)
     assert passed is False
@@ -32,7 +41,7 @@ def test_prefilter_rejects_blacklisted_company() -> None:
 
 
 def test_prefilter_rejects_onsite_outside_valencia() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     job = _make_job(location="Madrid (Presencial)", remote_type="onsite")
     passed, reason = evaluate_prefilter(job, prefs)
     assert passed is False
@@ -40,7 +49,7 @@ def test_prefilter_rejects_onsite_outside_valencia() -> None:
 
 
 def test_prefilter_accepts_valencia_hybrid_and_remote_eu() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     ok1, _ = evaluate_prefilter(_make_job(location="Valencia, Spain", remote_type="hybrid"), prefs)
     ok2, _ = evaluate_prefilter(_make_job(location="Remote (EU)", remote_type="remote"), prefs)
     assert ok1 is True
@@ -48,7 +57,7 @@ def test_prefilter_accepts_valencia_hybrid_and_remote_eu() -> None:
 
 
 def test_prefilter_rejects_unrelated_role_without_keywords() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     job = _make_job(
         company="Acme Corp",
         title="Senior Accountant",
@@ -60,13 +69,13 @@ def test_prefilter_rejects_unrelated_role_without_keywords() -> None:
 
 
 def test_prefilter_rejects_us_only_remote_and_respects_eu_flag() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     ok_us, _ = evaluate_prefilter(_make_job(location="Remote - US Only", remote_type="remote"), prefs)
     ok_sf, _ = evaluate_prefilter(_make_job(location="San Francisco, CA", remote_type="remote"), prefs)
     assert ok_us is False
     assert ok_sf is False
 
-    spain_only_prefs = Preferences(
+    spain_only_prefs = _ai_prefs(
         locations={"allowed_cities": ["Valencia"], "allow_remote_spain": True, "allow_remote_eu": False}
     )
     ok_es, _ = evaluate_prefilter(_make_job(location="Remote (Spain)", remote_type="remote"), spain_only_prefs)
@@ -76,7 +85,7 @@ def test_prefilter_rejects_us_only_remote_and_respects_eu_flag() -> None:
 
 
 def test_prefilter_rejects_fake_worldwide_with_us_headquarters_and_non_eng_titles() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     fake_global = _make_job(
         location="Anywhere in the World",
         remote_type="remote",
@@ -105,7 +114,7 @@ def test_prefilter_rejects_fake_worldwide_with_us_headquarters_and_non_eng_title
 
 
 def test_prefilter_accepts_europe_unknown_remote_and_rejects_weak_keyword_noise() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
     eu_unknown = _make_job(
         title="Software Engineer - AI/ML",
         location="Europe",
@@ -126,7 +135,7 @@ def test_prefilter_accepts_europe_unknown_remote_and_rejects_weak_keyword_noise(
 
 
 def test_prefilter_rejects_jobs_older_than_30_days_and_accepts_recent() -> None:
-    prefs = Preferences(max_age_days=30)
+    prefs = _ai_prefs(max_age_days=30)
     now = datetime.now(UTC)
 
     recent_job = _make_job(posted_at=now - timedelta(days=10))
@@ -140,7 +149,7 @@ def test_prefilter_rejects_jobs_older_than_30_days_and_accepts_recent() -> None:
     assert "antigua" in (reason_old or "").lower()
 
     # Si max_age_days es None, desactiva el filtro de antigüedad
-    no_limit_prefs = Preferences(max_age_days=None)
+    no_limit_prefs = _ai_prefs(max_age_days=None)
     ok_unlimited, _ = evaluate_prefilter(old_job, no_limit_prefs)
     assert ok_unlimited is True
 
@@ -151,7 +160,7 @@ def test_prefilter_rejects_jobs_older_than_30_days_and_accepts_recent() -> None:
 
 
 def test_prefilter_accepts_pan_eu_multi_country_remote_and_ats_max_age() -> None:
-    prefs = Preferences(max_age_days=30, ats_max_age_days=90)
+    prefs = _ai_prefs(max_age_days=30, ats_max_age_days=90)
     now = datetime.now(UTC)
 
     n8n_fde = _make_job(
@@ -181,7 +190,7 @@ def test_prefilter_accepts_pan_eu_multi_country_remote_and_ats_max_age() -> None
 
 
 def test_prefilter_accepts_comunidad_valenciana_cities_accent_insensitive() -> None:
-    prefs = Preferences(
+    prefs = _ai_prefs(
         locations={
             "allowed_cities": ["Valencia", "Alicante", "Castellón", "Elche"],
             "allow_remote_spain": True,
@@ -197,7 +206,7 @@ def test_prefilter_accepts_comunidad_valenciana_cities_accent_insensitive() -> N
 
 
 def test_prefilter_rejects_non_ai_python_and_company_boilerplate_noise() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
 
     linux_python = _make_job(
         company="Canonical",
@@ -246,7 +255,7 @@ def test_prefilter_rejects_non_ai_python_and_company_boilerplate_noise() -> None
 
 
 def test_prefilter_accepts_azure_power_platform_copilot_studio_mcp_and_lowcode_agents() -> None:
-    prefs = Preferences()
+    prefs = _ai_prefs()
 
     cases = [
         _make_job(
@@ -286,7 +295,7 @@ def test_prefilter_accepts_azure_power_platform_copilot_studio_mcp_and_lowcode_a
 
 
 def test_prefilter_allows_ai_engineer_in_business_verticals_and_respects_negated_dealbreakers() -> None:
-    prefs = Preferences(dealbreakers=["presencial"])
+    prefs = _ai_prefs(dealbreakers=["presencial"])
     for title in [
         "AI Engineer, Finance",
         "Legal AI Engineer",
@@ -314,7 +323,7 @@ def test_prefilter_allows_ai_engineer_in_business_verticals_and_respects_negated
 def test_prefilter_respects_remote_min_preference_remote() -> None:
     from jobradar.profile.preferences import LocationsConfig
 
-    prefs = Preferences(locations=LocationsConfig(allowed_cities=["Valencia"], remote_min_preference="remote"))
+    prefs = _ai_prefs(locations=LocationsConfig(allowed_cities=["Valencia"], remote_min_preference="remote"))
     ok_hybrid, _ = evaluate_prefilter(_make_job(location="Valencia", remote_type="hybrid"), prefs)
     ok_remote, _ = evaluate_prefilter(_make_job(location="Remote (Spain)", remote_type="remote"), prefs)
     assert ok_hybrid is False
