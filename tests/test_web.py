@@ -905,7 +905,7 @@ def test_saving_profile_recalculates_stored_scores(tmp_path, monkeypatch) -> Non
            "remoto_flexibilidad": 70, "crecimiento_producto": 50}
 
     def save(client, **weights) -> str:
-        data = {"candidate_name": "Test Person", **{f"w_{k}": weights.get(k, 0) for k in sub}}
+        data = {"candidate_name": "Test Person", "target_roles": "AI Engineer", **{f"w_{k}": weights.get(k, 0) for k in sub}}
         return client.post("/profile", data=data).text
 
     with TestClient(create_app()) as client:

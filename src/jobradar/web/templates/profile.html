@@ -2,9 +2,12 @@
 {% import "partials/macros.html" as ui %}
 {% block title %}Perfil — Job Radar{% endblock %}
 
-{% macro text(name, label, value, wide=false) %}
+{% macro problem(name) %}{% if error_field == name %}<strong id="{{ name }}-error" class="text-sm font-normal text-alert">{{ error }}</strong>{% endif %}{% endmacro %}
+{% macro described(name, hint='') %}{% if error_field == name %}aria-invalid="true" autofocus aria-describedby="{{ name }}-error {{ hint }}"{% elif hint %}aria-describedby="{{ hint }}"{% endif %}{% endmacro %}
+{% macro text(name, label, value, wide=false, required=false, placeholder='') %}
 <label class="field {% if wide %}sm:col-span-2{% endif %}"><span>{{ label }}</span>
-  <input id="{{ name }}" type="text" name="{{ name }}" value="{{ value }}" class="input" />
+  <input id="{{ name }}" type="text" name="{{ name }}" value="{{ value }}" {% if required %}required{% endif %} {% if placeholder %}placeholder="{{ placeholder }}"{% endif %} {{ described(name) }} class="input" />
+  {{ problem(name) }}
 </label>
 {% endmacro %}
 {% macro money(name, label, value) %}
@@ -45,8 +48,8 @@
   <section class="section">
     <h2>Qué buscas</h2>
     <div class="grid gap-4 sm:grid-cols-2">
-      {{ text('target_roles', 'Puestos, separados por comas. Escribe varias formas del mismo: Enfermera, Nurse', prefs.target_roles | join(', '), wide=true) }}
-      {{ text('seniority', 'Tu nivel real', prefs.seniority) }}
+      {{ text('target_roles', 'Puestos, separados por comas. Escribe varias formas del mismo: Enfermera, Nurse', prefs.target_roles | join(', '), wide=true, required=true) }}
+      {{ text('seniority', 'Tu nivel real', '' if prefs.seniority == default_seniority else prefs.seniority, placeholder=default_seniority) }}
       {{ text('favorite_companies', 'Empresas favoritas, separadas por comas', prefs.favorite_companies | join(', ')) }}
       {{ text('want_more', 'Tecnologías que quieres usar más', prefs.technologies.want_more | join(', '), wide=true) }}
       {{ text('want_less', 'Tecnologías que quieres evitar', prefs.technologies.want_less | join(', '), wide=true) }}
@@ -86,7 +89,8 @@
     <div class="min-w-0 space-y-4">
       <div class="grid gap-4 sm:grid-cols-3">
         <label class="field"><span>Nombre a ocultar</span>
-          <input id="candidate_name" type="text" name="candidate_name" required value="{{ prefs.anonymize.candidate_name }}" autocomplete="name" class="input" />
+          <input id="candidate_name" type="text" name="candidate_name" required value="{{ prefs.anonymize.candidate_name }}" autocomplete="name" {{ described('candidate_name') }} class="input" />
+          {{ problem('candidate_name') }}
         </label>
         {{ text('keep_city', 'Ciudad que se muestra', prefs.anonymize.keep_city) }}
         {{ text('keep_current_role', 'Puesto actual que se muestra', prefs.anonymize.keep_current_role) }}
@@ -111,12 +115,20 @@
     </div>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="field sm:col-span-2"><span>Subir CV en .pdf, .md o .txt, hasta 5 MB{% if has_cv_pdf %}. Ahora se usa cv.pdf{% endif %}</span>
-        <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt" class="input file-input" />
+        <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt" {{ described('cv_file') }} class="input file-input" />
+        {{ problem('cv_file') }}
       </label>
       <label class="field sm:col-span-2"><span>O pegar el CV como texto{% if has_cv_pdf %} (sustituye a cv.pdf){% endif %}</span>
         <textarea id="cv_text" name="cv_text" rows="6" class="input">{{ cv_md_text }}</textarea>
       </label>
-      <label class="field"><span>LinkedIn</span>
+      <div class="space-y-2 sm:col-span-2">
+        <label class="field"><span>Subir LinkedIn en .pdf, hasta 5 MB. Sustituye al texto de LinkedIn</span>
+          <input id="linkedin_file" type="file" name="linkedin_file" accept=".pdf,.md,.txt" {{ described('linkedin_file', 'linkedin-help') }} class="input file-input" />
+          {{ problem('linkedin_file') }}
+        </label>
+        <p id="linkedin-help" class="measure text-sm text-soft">Para conseguir el PDF, abre tu perfil de LinkedIn en un ordenador, pulsa «Recursos» o «Más» y elige «Guardar en PDF». Si no te aparece, copia el texto de tu perfil y pégalo abajo.</p>
+      </div>
+      <label class="field"><span>O pegar LinkedIn como texto</span>
         <textarea id="linkedin_text" name="linkedin_text" rows="6" class="input">{{ linkedin_text }}</textarea>
       </label>
       <label class="field"><span>Proyectos y GitHub</span>

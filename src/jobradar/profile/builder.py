@@ -132,8 +132,7 @@ def has_profile_text(profile_dir: Path | None = None) -> bool:
     if not any(load_raw_profile(pdir).values()):
         return False
     anon = load_preferences(pdir).anonymize
-    name = anon.candidate_name.strip()
-    return not anon.enabled or (bool(name) and name != "Tu Nombre Completo")  # placeholder de la plantilla
+    return not anon.enabled or bool(anon.candidate_name.strip())
 
 
 def build_profile_summary(

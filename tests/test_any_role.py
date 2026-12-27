@@ -427,7 +427,9 @@ def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pyt
 
         # Sueldos en blanco = no indicados, no los del autor
         saved = client.post(
-            "/profile", data={"candidate_name": "Ana Prueba", "current_gross_eur": ""}, follow_redirects=False
+            "/profile",
+            data={"candidate_name": "Ana Prueba", "target_roles": "Enfermera", "current_gross_eur": ""},
+            follow_redirects=False,
         )
         assert saved.status_code == 303
         assert load_preferences().salary == SalaryConfig()

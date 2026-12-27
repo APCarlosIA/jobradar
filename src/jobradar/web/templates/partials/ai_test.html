@@ -1,0 +1,5 @@
+{% if test_error %}
+<p class="notice notice-error break-words">{{ test_error }}</p>
+{% elif test_done %}
+<div class="notice"><p>La conexión funciona.</p><a href="/" class="btn">Ver ofertas</a></div>
+{% endif %}

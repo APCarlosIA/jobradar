@@ -23,6 +23,7 @@ from jobradar.db import (
     vacuum_sqlite,
 )
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
+from jobradar.profile.preferences import has_configured_profile
 
 
 def cmd_init_db() -> int:
@@ -56,8 +57,9 @@ def _open_url(url: str) -> None:
         webbrowser.open(url)
 
 
-def _open_when_ready(url: str, token: str, timeout: float = 30.0) -> None:
+def _open_when_ready(url: str, token: str, timeout: float = 30.0, path: str = "/") -> None:
     """Abre el navegador cuando `/health` responde; pasado el plazo, se rinde."""
+    page = f"{url}{path}"
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -69,11 +71,11 @@ def _open_when_ready(url: str, token: str, timeout: float = 30.0) -> None:
             if token:
                 from jobradar.web.app import mint_login_ticket  # mismo proceso que uvicorn
 
-                url = f"{url}/?ticket={mint_login_ticket()}"
-            _open_url(url)
+                page = f"{page}?ticket={mint_login_ticket()}"
+            _open_url(page)
             return
         time.sleep(0.2)
-    print(f"El servidor tarda en responder. Ábrelo a mano: {url}")
+    print(f"El servidor tarda en responder. Ábrelo a mano: {page}")
 
 
 def cmd_launch() -> int:
@@ -90,7 +92,12 @@ def cmd_launch() -> int:
     os.chdir(DATA_DIR)  # los DATABASE_URL relativos se resuelven contra la carpeta de datos
     cmd_init_db()
     print(f"Iniciando Job Radar en {url} ...")
-    threading.Thread(target=_open_when_ready, args=(url, settings.app_auth_token.strip()), daemon=True).start()
+    threading.Thread(
+        target=_open_when_ready,
+        args=(url, settings.app_auth_token.strip()),
+        kwargs={"path": "/" if has_configured_profile() else "/profile"},
+        daemon=True,
+    ).start()
     uvicorn.run("jobradar.web.app:app", host="127.0.0.1", port=settings.port, reload=False, access_log=False)
     return 0
 

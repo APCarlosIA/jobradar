@@ -74,6 +74,24 @@
       refresh();
     }
 
+    // Prueba de la IA: htmx desactiva el botón mientras dura
+    const aiTest = document.getElementById('ai-test');
+    if (aiTest) {
+      const btn = aiTest.querySelector('button');
+      const label = btn.textContent;
+      const result = document.getElementById('ai-test-result');
+      aiTest.addEventListener('htmx:beforeRequest', () => {
+        btn.textContent = 'Probando…';
+        result.textContent = 'Probando la conexión…';
+      });
+      aiTest.addEventListener('htmx:afterRequest', (ev) => {
+        btn.textContent = label;
+        if (!ev.detail.successful) {
+          result.textContent = 'No se ha podido hacer la prueba. Comprueba que Job Radar sigue en marcha y repite.';
+        }
+      });
+    }
+
     // Confirmación declarativa para formularios destructivos (gaps)
     document.querySelectorAll('form[data-confirm]').forEach((form) => {
       form.addEventListener('submit', (ev) => {

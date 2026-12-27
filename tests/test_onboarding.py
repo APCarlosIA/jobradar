@@ -1,0 +1,483 @@
+"""Primer arranque: perfil con PDF, conexión de la IA y claves en `.env`."""
+
+from __future__ import annotations
+
+import io
+import os
+import stat
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+import jobradar.db as db_mod
+from jobradar import __main__ as cli
+from jobradar.config import ENV_FILE, Settings, get_settings
+from jobradar.profile.preferences import load_preferences
+from jobradar.scoring.providers import get_provider, is_default_configured
+from jobradar.scoring.providers.base import LLMProvider, ProviderError
+from jobradar.web import ai_settings
+from jobradar.web.ai_settings import save_ai_settings
+from jobradar.web.app import create_app, mint_login_ticket
+
+KEY = "zqx-ficticia-9876"
+LOCAL = "http://127.0.0.1:11434/v1"
+PROFILE = {"candidate_name": "Ana Prueba", "target_roles": "Enfermera, Nurse"}
+
+
+def _pdf(text: str = "", pages: int = 1) -> bytes:
+    writer = PdfWriter()
+    for _ in range(pages):
+        page = writer.add_blank_page(300, 300)
+        if text:
+            font = DictionaryObject({
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            })
+            page[NameObject("/Resources")] = DictionaryObject(
+                {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+            )
+            stream = DecodedStreamObject()
+            stream.set_data(f"BT /F1 12 Tf 20 200 Td ({text}) Tj ET".encode("latin-1"))
+            page[NameObject("/Contents")] = writer._add_object(stream)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.fixture
+def env_file(tmp_path) -> Path:
+    return tmp_path / "datos" / ".env"
+
+
+@pytest.fixture
+def profile_dir(tmp_path, monkeypatch) -> Path:
+    """Persona nueva: carpeta de perfil sin crear."""
+    pdir = tmp_path / "perfil-nuevo"
+    monkeypatch.setenv("PROFILE_DIR", str(pdir))
+    get_settings.cache_clear()
+    return pdir
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'web.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in folder.iterdir()} if folder.exists() else {}
+
+
+# --- save_ai_settings ---------------------------------------------------------------
+
+
+def test_save_keeps_comments_and_other_keys_with_private_mode(env_file) -> None:
+    env_file.parent.mkdir()
+    original = "# Mis notas\nIMAP_USER=ana  # correo\nGEMINI_MODEL=uno # fijo\n\nexport OTRA='x y'\nGEMINI_API_KEY=vieja"
+    env_file.write_text(original)
+    env_file.chmod(0o644)
+    save_ai_settings({"GEMINI_API_KEY": KEY, "GEMINI_MODEL": "uno", "GROQ_MODEL": "g"}, env_file)
+    assert env_file.read_text() == original.replace("GEMINI_API_KEY=vieja", f"GEMINI_API_KEY='{KEY}'\nGROQ_MODEL='g'\n")
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert list(_files(env_file.parent)) == [".env"]
+
+
+def test_save_creates_private_folder_and_file(env_file) -> None:
+    save_ai_settings({"GEMINI_API_KEY": KEY}, env_file)
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert stat.S_IMODE(env_file.parent.stat().st_mode) == 0o700
+    assert Settings(_env_file=env_file).gemini_api_key == KEY
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["a#b", "a #b", "#a", "'a'", '"a"', "a'b\"c", "a\\", "\\'", "a\\\\nb", " a b ", "$A", "${", "${HOME}", "$${HOME}",
+     "${HOME:-x}", "${${HOME}}", "${:-$}{A}", "a}${", "="],
+)
+def test_round_trip_is_exact_through_settings(env_file, value) -> None:
+    save_ai_settings({"GEMINI_API_KEY": value, "GROQ_API_KEY": value}, env_file)
+    saved = Settings(_env_file=env_file)
+    assert (saved.gemini_api_key, saved.groq_api_key) == (value, value)
+
+
+def test_existing_expansion_keeps_working(env_file) -> None:
+    env_file.parent.mkdir()
+    env_file.write_text("MI_CLAVE=abc\nGROQ_API_KEY=${MI_CLAVE}\n")
+    save_ai_settings({"GEMINI_API_KEY": "${MI_CLAVE}"}, env_file)
+    saved = Settings(_env_file=env_file)
+    assert (saved.groq_api_key, saved.gemini_api_key) == ("abc", "${MI_CLAVE}")
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"GEMINI_API_KEY": "a\nPORT=1"},
+        {"GEMINI_API_KEY": "a\rb"},
+        {"GEMINI_API_KEY": "a\x00b"},
+        {"GEMINI_API_KEY": "a\u2028b"},
+        {"GEMINI_API_KEY": "clavé"},
+        {"DEFAULT_LLM_PROVIDER": "desconocido"},
+        {"AGY_BIN": "/bin/sh"},
+        {"APP_AUTH_TOKEN": "x"},
+        {"LLM_BASE_URL": "http://api.example.com/v1", "LLM_MODEL": "m"},
+        {"LLM_BASE_URL": f"https://u:{KEY}@example.com/v1", "LLM_MODEL": "m"},
+        {"LLM_BASE_URL": "https://example.com/v1", "LLM_MODEL": ""},
+    ],
+)
+def test_rejected_values_leave_the_file_untouched(env_file, values) -> None:
+    env_file.parent.mkdir()
+    env_file.write_bytes(b"# nota\r\nGROQ_API_KEY=x\r\n")
+    with pytest.raises(ProviderError) as info:
+        save_ai_settings(values, env_file)
+    assert KEY not in str(info.value)
+    assert _files(env_file.parent) == {".env": b"# nota\r\nGROQ_API_KEY=x\r\n"}
+
+
+def test_failed_write_leaves_file_and_no_copy(env_file, monkeypatch) -> None:
+    env_file.parent.mkdir()
+    env_file.write_text("GEMINI_API_KEY=vieja\n")
+    modes: list[int] = []
+
+    def fail(src, _dst) -> None:
+        modes.append(stat.S_IMODE(os.stat(src).st_mode))
+        raise PermissionError(KEY)
+
+    monkeypatch.setattr(ai_settings.os, "replace", _only_final(fail, env_file))
+    with pytest.raises(ProviderError) as info:
+        save_ai_settings({"GEMINI_API_KEY": KEY}, env_file)
+    assert modes == [0o600] and KEY not in str(info.value)
+    assert _files(env_file.parent) == {".env": b"GEMINI_API_KEY=vieja\n"}
+
+
+def _only_final(fail, target: Path):
+    real = os.replace  # dotenv también usa `os.replace` sobre la copia
+    return lambda src, dst: fail(src, dst) if Path(dst) == target.resolve() else real(src, dst)
+
+
+def test_unreadable_or_invalid_env_is_a_clear_error(env_file) -> None:
+    env_file.parent.mkdir()
+    for content in (b"\xff\xfe\n", b"PORT=zqx-ficticia-9876\n"):
+        env_file.write_bytes(content)
+        with pytest.raises(ProviderError) as info:
+            save_ai_settings({"GEMINI_API_KEY": "x"}, env_file)
+        assert KEY not in str(info.value)
+        assert _files(env_file.parent) == {".env": content}
+
+
+def test_symlink_is_kept_and_its_target_updated(env_file, tmp_path) -> None:
+    env_file.parent.mkdir()
+    real = tmp_path / "secretos"
+    real.write_text("# real\n")
+    env_file.symlink_to(real)
+    save_ai_settings({"GEMINI_API_KEY": KEY}, env_file)
+    assert env_file.is_symlink() and real.read_text() == f"# real\nGEMINI_API_KEY='{KEY}'\n"
+
+
+def test_lowercase_names_in_the_file_do_not_win(env_file) -> None:
+    env_file.parent.mkdir()
+    env_file.write_text("llm_base_url=https://a.example/v1\nllm_api_key=vieja\n")
+    save_ai_settings({"LLM_BASE_URL": "https://b.example/v1", "LLM_MODEL": "m"}, env_file)
+    assert "vieja" not in env_file.read_text()
+    assert Settings(_env_file=env_file).llm_base_url == "https://b.example/v1"
+
+
+@pytest.mark.parametrize(
+    ("new_url", "kept"),
+    [
+        ("https://API.example.com:443/otra", True),
+        ("https://otra.example.com/v1", False),
+        ("https://api.example.com:8443/v1", False),
+        ("http://127.0.0.1:11434/v1", False),
+    ],
+)
+def test_key_only_survives_on_the_same_host(env_file, new_url, kept) -> None:
+    first = {"DEFAULT_LLM_PROVIDER": "compatible", "LLM_BASE_URL": "https://api.example.com/v1", "LLM_MODEL": "m"}
+    save_ai_settings({**first, "LLM_API_KEY": KEY}, env_file)
+    save_ai_settings({**first, "LLM_BASE_URL": new_url}, env_file)
+    assert Settings(_env_file=env_file).llm_api_key == (KEY if kept else "")
+    assert (KEY in env_file.read_text()) is kept
+
+
+def test_key_without_known_host_is_not_sent_to_a_new_one(env_file) -> None:
+    env_file.parent.mkdir()
+    env_file.write_text(f"LLM_API_KEY={KEY}\n")
+    save_ai_settings({"LLM_BASE_URL": "https://b.example/v1", "LLM_MODEL": "m"}, env_file)
+    assert KEY not in env_file.read_text()
+
+
+@pytest.mark.parametrize("name", ["LLM_API_KEY", "llm_api_key"])
+def test_exported_key_cannot_reach_a_new_host(env_file, monkeypatch, name) -> None:
+    monkeypatch.setenv(name, KEY)
+    with pytest.raises(ProviderError, match="LLM_API_KEY"):
+        save_ai_settings({"LLM_BASE_URL": "https://b.example/v1", "LLM_MODEL": "m"}, env_file)
+    assert not env_file.exists()
+
+
+# --- /ai ----------------------------------------------------------------------------
+
+
+def test_ai_page_says_there_is_a_key_without_showing_it(client) -> None:
+    assert "Clave guardada" not in client.get("/ai").text
+    ENV_FILE.write_text(f"GEMINI_API_KEY={KEY}\nLLM_BASE_URL=https://u:{KEY}@example.com/v1\nLLM_MODEL=m\nLLM_API_KEY={KEY}\n")
+    get_settings.cache_clear()
+    html = client.get("/ai").text
+    assert "Clave guardada" in html and "Gemini" in html
+    assert KEY not in html and KEY[:6] not in html and KEY[-4:] not in html
+
+
+def test_ai_page_explains_where_the_profile_goes(client) -> None:
+    html = client.get("/ai").text
+    for text in ("no con la suscripción", "cloud", LOCAL, "http://127.0.0.1:1234/v1"):
+        assert text in html
+    assert "<script>" not in html and "style=" not in html and "onclick" not in html
+    assert html.count('type="password"') == html.count('autocomplete="off"') == 4
+    assert 'href="/ai"' in client.get("/").text
+
+
+def test_saved_ai_is_used_without_restart(client) -> None:
+    reply = client.post(
+        "/ai", data={"option": "gemini", "api_key": f" {KEY}\n", "model": "gemini-x"}, follow_redirects=False
+    )
+    assert reply.status_code == 303 and reply.headers["location"].startswith("/ai?msg=")
+    assert KEY not in reply.headers["location"]
+    provider = get_provider("")
+    assert (provider.name, provider.api_key, provider.model) == ("gemini", KEY, "gemini-x")
+
+    # Clave en blanco: se conserva
+    client.post("/ai", data={"option": "gemini", "api_key": "", "model": "gemini-y"})
+    assert (get_provider("").api_key, get_provider("").model) == (KEY, "gemini-y")
+
+    client.post("/ai", data={"option": "local", "base_url": LOCAL, "model": "qwen"})
+    provider = get_provider("")
+    assert provider.name == "compatible" and provider.is_local
+    assert get_settings().gemini_api_key == KEY
+
+
+def test_changing_host_removes_the_key_and_says_so(client) -> None:
+    api = {"option": "api", "base_url": "https://api.example.com/v1", "model": "m"}
+    client.post("/ai", data={**api, "api_key": KEY})
+    same = client.post("/ai", data={**api, "model": "m2"})
+    assert get_settings().llm_api_key == KEY and "se ha borrado" not in same.text
+    moved = client.post("/ai", data={"option": "local", "base_url": LOCAL, "model": "qwen"})
+    assert get_settings().llm_api_key == "" and "se ha borrado" in moved.text
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"option": "gemini", "model": "m"},  # sin clave
+        {"option": "gemini", "model": "m", "api_key": f"{KEY}\nPORT=1"},
+        {"option": "otra", "api_key": KEY},
+        {"option": "agy", "model": "m"},  # sin instalar
+        {"option": "api", "base_url": f"https://u:{KEY}@example.com/v1", "model": "m", "api_key": KEY},
+        {"option": "api", "base_url": "http://example.com/v1", "model": "m", "api_key": KEY},
+        {"option": "local", "base_url": "https://example.com/v1", "model": "m", "api_key": KEY},
+    ],
+)
+def test_bad_ai_form_saves_nothing_and_does_not_return_the_key(client, data) -> None:
+    ENV_FILE.write_text("# nota\n")
+    reply = client.post("/ai", data=data, follow_redirects=False)
+    assert reply.status_code == 400
+    assert 'role="alert"' in reply.text and KEY not in reply.text
+    assert ENV_FILE.read_text() == "# nota\n"
+
+
+def test_failed_form_keeps_address_and_model(client) -> None:
+    html = client.post("/ai", data={"option": "api", "base_url": "http://example.com/v1", "model": "mi-modelo"}).text
+    assert 'value="http://example.com/v1"' in html and 'value="mi-modelo"' in html
+
+
+def test_system_variables_are_announced_and_block_useless_saves(client, monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")  # vacía, pero tapa el .env igual
+    get_settings.cache_clear()
+    assert "GEMINI_API_KEY" in client.get("/ai").text
+    reply = client.post("/ai", data={"option": "gemini", "api_key": KEY, "model": "m"}, follow_redirects=False)
+    assert reply.status_code == 400 and "GEMINI_API_KEY" in reply.text and KEY not in reply.text
+    assert not ENV_FILE.exists()
+    # Otra IA que no depende de esa variable se puede guardar
+    ok = client.post("/ai", data={"option": "groq", "api_key": KEY, "model": "m"}, follow_redirects=False)
+    assert ok.status_code == 303 and is_default_configured()
+
+
+def _fake_check(monkeypatch, check) -> None:
+    monkeypatch.setattr(LLMProvider, "check_connection", check)
+
+
+def test_foreign_origin_cannot_save_or_test(client, monkeypatch) -> None:
+    calls: list[int] = []
+    _fake_check(monkeypatch, lambda _self: calls.append(1))
+    ENV_FILE.write_text(f"GEMINI_API_KEY={KEY}\n")
+    get_settings.cache_clear()
+    form = {"option": "local", "base_url": LOCAL, "model": "m"}
+    for headers in ({"origin": "https://evil.example"}, {"origin": "null"}, {"sec-fetch-site": "cross-site"}):
+        for path in ("/ai", "/ai/test"):
+            assert client.post(path, data=form, headers=headers, follow_redirects=False).status_code == 403
+    assert calls == [] and ENV_FILE.read_text() == f"GEMINI_API_KEY={KEY}\n"
+
+
+def test_connection_test_shows_success_or_the_error(client, monkeypatch) -> None:
+    unset = client.post("/ai/test", headers={"HX-Request": "true"})
+    assert unset.status_code == 200 and "GEMINI_API_KEY" in unset.text and "<html" not in unset.text
+
+    client.post("/ai", data={"option": "gemini", "api_key": KEY, "model": "m"})
+    used: list[str] = []
+    _fake_check(monkeypatch, lambda self: used.append(self.api_key))
+    # Prueba lo guardado: ignora lo que venga en el formulario
+    ok = client.post("/ai/test", data={"api_key": "otra"}, headers={"HX-Request": "true"})
+    assert "funciona" in ok.text and used == [KEY]
+    assert "lo que está guardado" in client.get("/ai").text
+    page = client.post("/ai/test")  # sin JavaScript
+    assert "<html" in page.text and "funciona" in page.text
+
+    def fail(_self) -> None:
+        raise ProviderError("Cuota agotada de prueba.")
+
+    _fake_check(monkeypatch, fail)
+    assert "Cuota agotada de prueba." in client.post("/ai/test", headers={"HX-Request": "true"}).text
+
+
+def test_slow_test_does_not_block_the_app_nor_run_twice(client, monkeypatch) -> None:
+    client.post("/ai", data={"option": "local", "base_url": LOCAL, "model": "m"})
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def slow(_self) -> None:
+        calls.append(1)
+        started.set()
+        release.wait(10)
+
+    monkeypatch.setattr("jobradar.scoring.providers.OpenAICompatibleProvider.check_connection", slow)
+    replies: list[str] = []
+    worker = threading.Thread(target=lambda: replies.append(client.post("/ai/test").text))
+    worker.start()
+    try:
+        assert started.wait(5)
+        begin = time.monotonic()
+        assert client.get("/").status_code == 200
+        assert client.post("/manual", data={"title": "Enfermera", "company": "Clínica", "description": "x"}).status_code == 200
+        assert "Ya hay una prueba en marcha" in client.post("/ai/test").text
+        assert time.monotonic() - begin < 5 and calls == [1]
+    finally:
+        release.set()
+        worker.join(5)
+    assert "funciona" in replies[0]
+    client.post("/ai/test")
+    assert calls == [1, 1]  # el cerrojo se libera
+
+
+# --- /profile -----------------------------------------------------------------------
+
+
+def test_new_profile_form_has_no_example_values(client, profile_dir) -> None:
+    html = client.get("/profile").text
+    for name in ("candidate_name", "target_roles", "allowed_cities", "seniority"):
+        tag = next(part for part in html.split("<input") if f'id="{name}"' in part).split(">")[0]
+        assert 'value=""' in tag, name
+    assert 'name="linkedin_file"' in html and "Guardar en PDF" in html
+
+
+def test_copied_template_name_counts_as_empty(client, profile_dir) -> None:
+    profile_dir.mkdir()
+    (profile_dir / "preferences.yaml").write_text("anonymize: {candidate_name: Tu Nombre Completo}\n")
+    assert "Tu Nombre Completo" not in client.get("/profile").text
+
+
+@pytest.mark.parametrize("roles", ["", " , ", "—, ()"])
+def test_profile_needs_a_role(client, profile_dir, roles) -> None:
+    data = {**PROFILE, "target_roles": roles, "cv_text": "Texto que no quiero perder"}
+    reply = client.post("/profile", data=data, follow_redirects=False)
+    assert reply.status_code == 400 and 'id="target_roles-error"' in reply.text
+    assert "Texto que no quiero perder" in reply.text and "Ana Prueba" in reply.text
+    assert not profile_dir.exists()
+
+
+def test_linkedin_pdf_becomes_text_and_wins_over_the_box(client, profile_dir) -> None:
+    reply = client.post(
+        "/profile",
+        data={**PROFILE, "linkedin_text": "texto anterior"},
+        files={"linkedin_file": ("Profile.pdf", _pdf("Enfermera en urgencias"), "application/pdf")},
+        follow_redirects=False,
+    )
+    assert reply.status_code == 303
+    assert (profile_dir / "linkedin.md").read_text() == "Enfermera en urgencias\n"
+
+
+@pytest.mark.parametrize("field", ["cv_file", "linkedin_file"])
+@pytest.mark.parametrize(
+    ("name", "content", "words"),
+    [
+        ("x.pdf", _pdf(), "no tiene texto"),
+        ("x.txt", b" \n", "no tiene texto"),
+        ("x.pdf", b"no soy un pdf", "PDF"),
+        ("x.pdf", b"%PDF-1.7\nroto", "dañado"),
+        ("x.pdf", _pdf("hola", pages=31), "30 páginas"),
+        ("x.pdf", b"%PDF-" + b"0" * (5 * 1024 * 1024), "5 MB"),
+        ("x.docx", b"PK", ".pdf"),
+    ],
+)
+def test_bad_file_writes_nothing(client, profile_dir, field, name, content, words) -> None:
+    client.post("/profile", data={**PROFILE, "cv_text": "CV previo", "linkedin_text": "LinkedIn previo"})
+    before = _files(profile_dir)
+    other = "linkedin_file" if field == "cv_file" else "cv_file"
+    files = {field: (name, content, "application/pdf"), other: ("ok.pdf", _pdf("bueno"), "application/pdf")}
+    data = {"candidate_name": "Otra Persona", "target_roles": "Cocinera"}
+    reply = client.post("/profile", data=data, files=files, follow_redirects=False)
+    assert reply.status_code == 400
+    error = reply.text.split(f'id="{field}-error"')[1].split("</strong>")[0]
+    assert words in error
+    assert _files(profile_dir) == before
+
+
+def test_first_profile_leads_to_the_ai_only_when_missing(client, profile_dir) -> None:
+    first = client.post("/profile", data={**PROFILE, "cv_text": "CV"}, follow_redirects=False)
+    assert first.status_code == 303 and first.headers["location"].startswith("/ai?msg=")
+    assert load_preferences().target_roles == ["Enfermera", "Nurse"]
+    again = client.post("/profile", data=PROFILE, follow_redirects=False)
+    assert again.headers["location"].startswith("/profile?msg=")
+
+
+def test_first_profile_with_ai_stays_in_profile(client, profile_dir) -> None:
+    client.post("/ai", data={"option": "gemini", "api_key": KEY, "model": "m"})
+    first = client.post("/profile", data={**PROFILE, "cv_text": "CV"}, follow_redirects=False)
+    assert first.headers["location"].startswith("/profile?msg=")
+
+
+# --- joboffers ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("has_profile", "path"), [(False, "/profile"), (True, "/")])
+def test_launch_opens_the_page_that_is_needed(profile_dir, monkeypatch, has_profile, path) -> None:
+    if has_profile:
+        profile_dir.mkdir()
+        (profile_dir / "cv.pdf").write_bytes(b"%PDF-roto")  # no se abre: un PDF dañado no impide arrancar
+    opened = threading.Event()
+    urls: list[str] = []
+
+    monkeypatch.chdir(Path.cwd())  # cmd_launch cambia de carpeta
+    monkeypatch.setenv("APP_AUTH_TOKEN", "secreto")
+    get_settings.cache_clear()
+    monkeypatch.setattr(cli, "_port_busy", lambda _port: False)
+    monkeypatch.setattr(cli, "cmd_init_db", lambda: 0)
+    monkeypatch.setattr(cli.httpx, "get", lambda *_a, **_k: type("R", (), {"status_code": 200}))
+    monkeypatch.setattr(cli, "_open_url", lambda url: (urls.append(url), opened.set()))
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *_a, **_k: opened.wait(5))
+    assert cli.cmd_launch() == 0
+    base, _, ticket = urls[0].partition("?ticket=")
+    assert base == f"http://127.0.0.1:8000{path}" and ticket and "secreto" not in urls[0]
+
+
+def test_ticket_works_on_the_profile_page(client, monkeypatch) -> None:
+    monkeypatch.setenv("APP_AUTH_TOKEN", "secreto")
+    get_settings.cache_clear()
+    reply = client.get(f"/profile?ticket={mint_login_ticket()}", follow_redirects=False)
+    assert reply.status_code == 303 and reply.headers["location"] == "/profile"
+    assert client.get("/profile").status_code == 200

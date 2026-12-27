@@ -250,7 +250,7 @@ def test_profile_text_cv_replaces_old_pdf(tmp_path, monkeypatch) -> None:
     with _client(tmp_path, monkeypatch, "cv.db", PROFILE_DIR=str(pdir)) as client:
         r = client.post(
             "/profile",
-            data={"candidate_name": "Ana Pérez", "cv_text": "CV nuevo en texto"},
+            data={"candidate_name": "Ana Pérez", "target_roles": "Enfermera", "cv_text": "CV nuevo en texto"},
             follow_redirects=False,
         )
         assert r.status_code == 303

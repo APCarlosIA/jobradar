@@ -90,5 +90,5 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Devuelve la instancia única de Settings (cambios en `.env` requieren reiniciar; tests: `cache_clear()`)."""
+    """Devuelve la instancia única de Settings (tras cambiar `.env`: reiniciar o `cache_clear()`)."""
     return Settings()

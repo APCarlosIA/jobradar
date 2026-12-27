@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% import "partials/macros.html" as ui %}
+{% block title %}IA — Job Radar{% endblock %}
+
+{% set names = {'gemini': 'Gemini, de Google', 'groq': 'Groq', 'agy': 'Suscripción de Google (Antigravity)', 'api': 'Otra API: ChatGPT, Claude…', 'local': 'Modelo local: Ollama, LM Studio'} %}
+
+{% macro key(option, label) %}
+<label class="field"><span>{{ label }}{% if fields[option].has_key %}. Clave guardada: déjalo en blanco para conservarla{% endif %}</span>
+  <input id="{{ option }}-key" type="password" name="api_key" autocomplete="off" spellcheck="false" {% if option in ('gemini', 'groq') and not fields[option].has_key %}required{% endif %} {{ described(option) }} class="input" />
+</label>
+{% endmacro %}
+{% macro field(option, name, label, type='text', placeholder='') %}
+<label class="field"><span>{{ label }}</span>
+  <input id="{{ option }}-{{ name }}" type="{{ type }}" name="{{ name }}" value="{{ fields[option][name] }}" required {% if placeholder %}placeholder="{{ placeholder }}"{% endif %} autocapitalize="none" spellcheck="false" {{ described(option) }} class="input" />
+</label>
+{% endmacro %}
+{% macro described(option) %}{% if error and opened == option %}aria-describedby="ai-error"{% endif %}{% endmacro %}
+
+{% block content %}
+<h1>Conecta tu IA</h1>
+<p class="measure mt-2 text-soft">Puntúa las ofertas y prepara cartas. Solo la IA que elijas recibe tu perfil, sin tu nombre ni tu contacto. Las claves se guardan en este equipo.</p>
+{{ ui.notices(banner_message, error if opened not in names else none) }}
+{% if hidden_vars %}
+<p class="notice mt-4 break-words">Estos ajustes están fijados fuera de esta página, en las variables del sistema o de Docker, y mandan sobre lo que guardes aquí: {{ hidden_vars | join(', ') }}. Para cambiarlos, quítalos de allí y reinicia Job Radar.</p>
+{% endif %}
+
+<section class="mt-8">
+  <h2>{% if current %}Ahora se usa {{ names[current] }}{% else %}Todavía no hay ninguna IA conectada{% endif %}</h2>
+  {% if current %}
+  <p id="ai-test-help" class="measure text-soft">La prueba usa lo que está guardado, no lo que estés escribiendo. Envía un mensaje corto, sin tu perfil. Con un modelo local puede tardar varios minutos.</p>
+  <form id="ai-test" method="post" action="/ai/test" hx-post="/ai/test" hx-target="#ai-test-result" hx-disabled-elt="find button" class="mt-3">
+    <button type="submit" aria-describedby="ai-test-help" class="btn w-full sm:w-auto">Probar conexión</button>
+  </form>
+  {% endif %}
+  <div id="ai-test-result" role="status" class="mt-3">{% include "partials/ai_test.html" %}</div>
+</section>
+
+<section class="mt-8">
+  <h2>Elige una IA</h2>
+  <p class="measure text-soft">Claude y ChatGPT se conectan con clave de API, no con la suscripción. El precio y los límites los pone cada proveedor: míralos en su web.</p>
+  <div class="mt-4 border-t border-line">
+    {% for option, name in names.items() %}
+    <details name="ia" class="border-b border-line py-2" {% if opened == option %}open{% endif %}>
+      <summary>{{ name }}</summary>
+      <form method="post" action="/ai" class="max-w-2xl space-y-4 pb-2">
+        <input type="hidden" name="option" value="{{ option }}" />
+        {% if error and opened == option %}<p id="ai-error" class="notice notice-error break-words" role="alert" tabindex="-1" autofocus>{{ error }}</p>{% endif %}
+        {% if option == 'gemini' %}
+        <p class="measure">Tu perfil se envía a Google. Crea la clave en <a href="https://aistudio.google.com/" target="_blank" rel="noopener noreferrer" class="link">Google AI Studio</a>.</p>
+        {{ key(option, 'Clave de API') }}
+        {{ field(option, 'model', 'Modelo') }}
+        {% elif option == 'groq' %}
+        <p class="measure">Tu perfil se envía a Groq. Crea la clave en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="link">la consola de Groq</a>.</p>
+        {{ key(option, 'Clave de API') }}
+        {{ field(option, 'model', 'Modelo') }}
+        {% elif option == 'agy' %}
+        <p class="measure">Tu perfil se envía a Google con tu suscripción. Antes instala Antigravity CLI (<code>agy</code>) en este equipo e inicia sesión. Solo funciona cuando pulsas un botón, nunca en búsquedas programadas.</p>
+        {{ field(option, 'model', 'Modelo') }}
+        {% elif option == 'api' %}
+        <p class="measure">Tu perfil se envía al servidor de la dirección que escribas. Sirve cualquier API compatible con OpenAI. ChatGPT: <span class="break-all">https://api.openai.com/v1</span>. Claude: <span class="break-all">https://api.anthropic.com/v1</span>.</p>
+        {{ field(option, 'base_url', 'Dirección (LLM_BASE_URL)', 'url', 'https://…/v1') }}
+        {{ key(option, 'Clave de API (LLM_API_KEY)') }}
+        {{ field(option, 'model', 'Modelo (LLM_MODEL), con el nombre exacto que le da el proveedor') }}
+        <p class="measure text-sm text-soft">Si cambias de servidor, la clave guardada se borra para no enviarla a otro sitio.</p>
+        {% else %}
+        <p class="measure">Tu perfil no sale de este equipo. Excepción: los modelos «cloud» de Ollama se ejecutan en internet aunque la dirección sea local.</p>
+        <p class="measure text-soft">Ollama: <span class="break-all">http://127.0.0.1:11434/v1</span>. LM Studio: <span class="break-all">http://127.0.0.1:1234/v1</span>.</p>
+        {{ field(option, 'base_url', 'Dirección (LLM_BASE_URL)', 'url', 'http://127.0.0.1:11434/v1') }}
+        {{ field(option, 'model', 'Modelo (LLM_MODEL), con el nombre que aparece en el programa') }}
+        {{ key(option, 'Clave (LLM_API_KEY), solo si tu programa la pide') }}
+        {% endif %}
+        <button type="submit" class="btn btn-main w-full sm:w-auto">Guardar y usar esta IA</button>
+      </form>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

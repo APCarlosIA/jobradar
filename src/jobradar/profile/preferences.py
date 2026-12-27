@@ -78,6 +78,11 @@ class AnonymizeConfig(BaseModel):
     keep_city: str = ""
     keep_current_role: str = ""
 
+    @field_validator("candidate_name")
+    @classmethod
+    def drop_template_name(cls, name: str) -> str:
+        return "" if name.strip() == "Tu Nombre Completo" else name  # texto de plantillas antiguas
+
 
 class Preferences(BaseModel):
     seniority: str = "Según la experiencia del CV"

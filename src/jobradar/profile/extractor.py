@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import BinaryIO
+
 from pypdf import PdfReader
 
 
-def extract_pdf_text(pdf_path: Path) -> str:
+def extract_pdf_text(source: Path | BinaryIO) -> str:
     """Extrae texto plano de un PDF usando pypdf."""
-    reader = PdfReader(str(pdf_path))
-    pages = [page.extract_text() or "" for page in reader.pages]
-    return "\n".join(pages).strip()
+    pages = [page.extract_text() or "" for page in PdfReader(source).pages]
+    # Algunos PDF dan sustitutos Unicode sueltos, que no se pueden guardar en UTF-8
+    return "\n".join(pages).strip().encode("utf-8", "replace").decode("utf-8")
 
 
 def load_raw_profile(profile_dir: Path) -> dict[str, str]:

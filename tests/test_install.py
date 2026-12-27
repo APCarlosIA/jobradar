@@ -127,7 +127,7 @@ def test_browser_opens_when_health_responds_ignoring_proxy(monkeypatch) -> None:
         cli._open_when_ready(f"http://127.0.0.1:{server.server_port}", "", timeout=5)
         cli._open_when_ready(f"http://127.0.0.1:{server.server_port}", "secreto", timeout=5)
         server.shutdown()
-    assert opened[0] == f"http://127.0.0.1:{server.server_port}"
+    assert opened[0] == f"http://127.0.0.1:{server.server_port}/"
     assert "/?ticket=" in opened[1] and "secreto" not in opened[1]
 
 

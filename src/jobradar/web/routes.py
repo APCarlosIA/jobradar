@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, UTC
+from io import BytesIO
 import math
+from pathlib import Path
 import re
+import threading
 from urllib.parse import quote_plus, urlencode
 
 import yaml
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pypdf import PdfReader
 from sqlalchemy import desc, func, literal_column, or_, select, text, update
 from sqlalchemy.orm import Session, defer
 
 from jobradar.analytics import build_market_report, render_market_markdown
-from jobradar.config import get_settings
+from jobradar.config import ENV_FILE, get_settings
 from jobradar.db import get_db
 from jobradar.generation.projects import (
     complete_project_proposal,
@@ -27,6 +31,7 @@ from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
 from jobradar.profile.builder import build_profile_summary, has_profile_text
+from jobradar.profile.extractor import extract_pdf_text
 from jobradar.profile.preferences import (
     AnonymizeConfig,
     LocationsConfig,
@@ -39,7 +44,7 @@ from jobradar.profile.preferences import (
     save_preferences,
 )
 from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
-from jobradar.scoring.providers import default_provider_name, get_provider
+from jobradar.scoring.providers import configured_providers, default_provider_name, get_provider, is_default_configured
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import (
     explain_weighted_score,
@@ -47,6 +52,7 @@ from jobradar.scoring.scorer import (
     score_pending_jobs,
 )
 from jobradar.sources.manual import build_manual_job
+from jobradar.web.ai_settings import hidden_by_system, save_ai_settings, values_from_form
 from jobradar.web.refresh_manager import pipeline_lock, refresh_manager
 
 router = APIRouter()
@@ -794,8 +800,35 @@ def delete_project_proposal(
     return RedirectResponse(url="/gaps", status_code=303)
 
 
-_MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024
-_ALLOWED_CV_EXTS = {".pdf", ".md", ".txt"}
+_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+_MAX_PDF_PAGES = 30
+
+
+def _read_profile_file(upload: UploadFile | None) -> tuple[str, bytes, str] | None:
+    """Valida un CV o un LinkedIn subido y devuelve `(extensión, contenido, texto)`; `ValueError` si no sirve."""
+    if upload is None or not upload.filename:
+        return None
+    ext = Path(upload.filename.strip()).suffix.lower()
+    if ext not in {".pdf", ".md", ".txt"}:
+        raise ValueError("Formato no permitido. Usa .pdf, .md o .txt.")
+    content = upload.file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise ValueError("El archivo supera el máximo de 5 MB.")
+    if ext == ".pdf":
+        if not content.startswith(b"%PDF-"):
+            raise ValueError("El archivo no es un PDF, aunque su nombre termine en .pdf.")
+        try:
+            pages = len(PdfReader(BytesIO(content)).pages)
+            text = extract_pdf_text(BytesIO(content)) if pages <= _MAX_PDF_PAGES else ""
+        except Exception:  # noqa: BLE001
+            raise ValueError("El PDF está dañado o protegido con contraseña.") from None
+        if pages > _MAX_PDF_PAGES:
+            raise ValueError(f"El PDF supera el máximo de {_MAX_PDF_PAGES} páginas.")
+    else:
+        text = content.decode("utf-8", errors="replace")
+    if not text.strip():
+        raise ValueError("El archivo no tiene texto que se pueda leer; quizá sea un escaneo. Pega el texto en su casilla.")
+    return ext, content, text.strip()
 
 
 def _split_csv_lines(raw: str) -> list[str]:
@@ -828,6 +861,7 @@ def _build_profile_view_context(
 
     return {
         "prefs": active_prefs,
+        "default_seniority": Preferences.model_fields["seniority"].default,
         "cv_md_text": cv_md_text,
         "linkedin_text": linkedin_text,
         "projects_text": projects_text,
@@ -845,7 +879,7 @@ def profile_view(request: Request, msg: str = "") -> HTMLResponse:
 
 
 @router.post("/profile", response_model=None)
-async def profile_save(
+def profile_save(
     request: Request,
     seniority: str = Form(""),
     target_roles: str = Form(""),
@@ -873,16 +907,19 @@ async def profile_save(
     linkedin_text: str = Form(""),
     projects_text: str = Form(""),
     cv_file: UploadFile | None = File(default=None),
+    linkedin_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
     current_prefs = load_preferences(pdir)
+    first_save = not has_configured_profile(pdir)
+
+    def reject(prefs: Preferences, error: str, field: str = "") -> HTMLResponse:
+        ctx = _build_profile_view_context(prefs=prefs, error=error)
+        ctx |= {"error_field": field, "cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
+        return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
     try:
-        if not candidate_name.strip():
-            raise ValueError(
-                "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
-            )
         weights = WeightsConfig(
             encaje_tecnico=w_encaje_tecnico,
             codigo_agentes=w_codigo_agentes,
@@ -892,7 +929,7 @@ async def profile_save(
         )
         updated_prefs = Preferences(
             seniority=seniority.strip() or current_prefs.seniority,
-            target_roles=_split_csv_lines(target_roles) or current_prefs.target_roles,
+            target_roles=_split_csv_lines(target_roles),
             locations=LocationsConfig(
                 country=country.strip() or current_prefs.locations.country,
                 allowed_cities=_split_csv_lines(allowed_cities) or current_prefs.locations.allowed_cities,
@@ -928,66 +965,42 @@ async def profile_save(
             rubric=current_prefs.rubric,
         )
     except ValueError as exc:
-        ctx = _build_profile_view_context(prefs=current_prefs, error=str(exc))
-        return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+        return reject(current_prefs, str(exc))
 
-    # Validar subida opcional de CV (.pdf / .md / .txt, <= 5 MB, firma %PDF- si es PDF)
-    cv_upload_bytes: bytes | None = None
-    cv_upload_ext: str = ""
-    if cv_file is not None and cv_file.filename:
-        fname = cv_file.filename.strip()
-        dot_idx = fname.rfind(".")
-        cv_upload_ext = fname[dot_idx:].lower() if dot_idx != -1 else ""
-        if cv_upload_ext not in _ALLOWED_CV_EXTS:
-            ctx = _build_profile_view_context(
-                prefs=updated_prefs,
-                error="Formato de CV no permitido. Usa .pdf, .md o .txt.",
+    field = "candidate_name"
+    try:
+        if not updated_prefs.anonymize.candidate_name:
+            raise ValueError(
+                "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
             )
-            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
-        cv_upload_bytes = await cv_file.read(_MAX_CV_UPLOAD_BYTES + 1)
-        if len(cv_upload_bytes) > _MAX_CV_UPLOAD_BYTES:
-            ctx = _build_profile_view_context(
-                prefs=updated_prefs,
-                error="El archivo de CV supera el límite máximo de 5 MB.",
-            )
-            return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
-        if cv_upload_ext == ".pdf":
-            if not cv_upload_bytes.startswith(b"%PDF-"):
-                ctx = _build_profile_view_context(
-                    prefs=updated_prefs,
-                    error="El archivo .pdf no tiene una cabecera PDF válida (%PDF-).",
-                )
-                return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
-            import io
-            from pypdf import PdfReader
-
-            try:
-                reader = PdfReader(io.BytesIO(cv_upload_bytes))
-                if len(reader.pages) > 30:
-                    raise ValueError("El PDF supera el máximo de 30 páginas.")
-            except Exception as exc:  # noqa: BLE001
-                ctx = _build_profile_view_context(
-                    prefs=updated_prefs,
-                    error=f"El archivo .pdf está dañado o no es legible ({exc}).",
-                )
-                return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
+        field = "target_roles"
+        if not updated_prefs.target_roles:
+            raise ValueError("Escribe al menos un puesto que buscas.")
+        field = "cv_file"
+        cv_upload = _read_profile_file(cv_file)
+        field = "linkedin_file"
+        linkedin_upload = _read_profile_file(linkedin_file)
+    except ValueError as exc:
+        return reject(updated_prefs, str(exc), field)
 
     pdir.mkdir(parents=True, exist_ok=True)
     save_preferences(updated_prefs, pdir)
 
-    if cv_upload_bytes is not None:
-        if cv_upload_ext == ".pdf":
+    if cv_upload is not None:
+        ext, content, text = cv_upload
+        if ext == ".pdf":
             (pdir / "cv.md").unlink(missing_ok=True)  # el extractor prefiere cv.pdf: evita CVs duplicados
-            (pdir / "cv.pdf").write_bytes(cv_upload_bytes)
+            (pdir / "cv.pdf").write_bytes(content)
         else:
             (pdir / "cv.pdf").unlink(missing_ok=True)
-            (pdir / "cv.md").write_text(cv_upload_bytes.decode("utf-8", errors="replace"), encoding="utf-8")
+            (pdir / "cv.md").write_text(text + "\n", encoding="utf-8")
     elif cv_text.strip():
         (pdir / "cv.pdf").unlink(missing_ok=True)  # si no, cv.pdf antiguo taparía el texto nuevo
         (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
 
-    if linkedin_text.strip():
-        (pdir / "linkedin.md").write_text(linkedin_text.strip() + "\n", encoding="utf-8")
+    linkedin = linkedin_upload[2] if linkedin_upload else linkedin_text.strip()  # la casilla llega con el texto anterior
+    if linkedin:
+        (pdir / "linkedin.md").write_text(linkedin + "\n", encoding="utf-8")
     if projects_text.strip():
         (pdir / "projects.md").write_text(projects_text.strip() + "\n", encoding="utf-8")
 
@@ -1003,10 +1016,100 @@ async def profile_save(
             msg += f" {updated} {'nota recalculada' if updated == 1 else 'notas recalculadas'}."
     else:
         msg += " Hay una búsqueda o puntuación en curso: las notas se recalcularán la próxima vez que puntúes."
-    return RedirectResponse(
-        url=f"/profile?msg={quote_plus(msg)}",
-        status_code=303,
-    )
+    next_page = "/profile"
+    if first_save and not is_default_configured():
+        next_page = "/ai"
+        msg += " Ahora conecta la IA que puntuará tus ofertas."
+    return RedirectResponse(url=f"{next_page}?msg={quote_plus(msg)}", status_code=303)
+
+
+_ai_test_lock = threading.Lock()
+
+
+def _ai_view(
+    request: Request, *, msg: str = "", error: str = "", form: dict[str, str] | None = None, status: int = 200, **extra
+) -> HTMLResponse:
+    """Página /ai. De las claves solo sale si hay una guardada."""
+    settings = get_settings()
+    providers = dict(configured_providers())
+    current = default_provider_name()
+    is_local = providers.get("compatible") == "Modelo local"
+    if current == "compatible":
+        current = "local" if is_local else "api"
+    ready = is_default_configured()
+    compatible = {"has_key": bool(settings.llm_api_key), "base_url": settings.llm_base_url, "model": settings.llm_model}
+    empty = {"has_key": False, "base_url": "", "model": ""}
+    fields = {
+        "gemini": {"has_key": bool(settings.gemini_api_key), "model": settings.gemini_model},
+        "groq": {"has_key": bool(settings.groq_api_key), "model": settings.groq_model},
+        "agy": {"model": settings.agy_model},
+        "api": empty if is_local else compatible,
+        "local": compatible if is_local else empty,
+    }
+    opened = current if ready else ""
+    if form is not None:
+        opened = form["option"]
+        if opened in fields:
+            fields[opened] = {**fields[opened], "base_url": form["base_url"], "model": form["model"]}
+    for values in fields.values():
+        # Una dirección con usuario o parámetros puede llevar una clave dentro
+        if any(mark in values.get("base_url", "") for mark in "@?#"):
+            values["base_url"] = ""
+    ctx = {
+        "fields": fields,
+        "current": current if ready else "",
+        "opened": opened,
+        "hidden_vars": hidden_by_system(),
+        "banner_message": msg or None,
+        "error": error or None,
+        **extra,
+    }
+    return request.app.state.templates.TemplateResponse(request, "ai.html", ctx, status_code=status)
+
+
+@router.get("/ai", response_class=HTMLResponse)
+def ai_view(request: Request, msg: str = "") -> HTMLResponse:
+    return _ai_view(request, msg=msg)
+
+
+@router.post("/ai", response_model=None)
+def ai_save(
+    request: Request,
+    option: str = Form(""),
+    api_key: str = Form(""),
+    base_url: str = Form(""),
+    model: str = Form(""),
+) -> HTMLResponse | RedirectResponse:
+    had_key = bool(get_settings().llm_api_key)
+    try:
+        save_ai_settings(values_from_form(option, api_key, base_url, model), ENV_FILE)
+    except ProviderError as exc:
+        form = {"option": option, "base_url": base_url, "model": model}
+        return _ai_view(request, error=str(exc), form=form, status=400)
+    msg = "IA guardada. Pulsa «Probar conexión» para comprobar que responde."
+    if had_key and not get_settings().llm_api_key:
+        msg += " La clave anterior se ha borrado porque era de otra dirección; si esta necesita clave, pégala y guarda."
+    return RedirectResponse(url=f"/ai?msg={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/ai/test", response_class=HTMLResponse)
+def ai_test(request: Request) -> HTMLResponse:
+    """Prueba la IA guardada. Sin sesión de base de datos: un modelo local puede tardar 10 minutos."""
+    error = ""
+    if not _ai_test_lock.acquire(blocking=False):
+        error = "Ya hay una prueba en marcha. Espera a que termine."
+    else:
+        try:
+            get_provider().check_connection()
+        except ProviderError as exc:
+            error = str(exc)
+        finally:
+            _ai_test_lock.release()
+    if request.headers.get("HX-Request"):
+        return request.app.state.templates.TemplateResponse(
+            request, "partials/ai_test.html", {"test_done": True, "test_error": error}
+        )
+    return _ai_view(request, test_done=True, test_error=error)
 
 
 def _parse_market_days(days_param: str) -> tuple[int | None, str]:
