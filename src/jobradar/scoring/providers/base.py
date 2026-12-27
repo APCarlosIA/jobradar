@@ -31,10 +31,15 @@ class QuotaExhaustedError(ProviderError):
         self.reset_info = reset_info
 
 
+def sdk_error_code(exc: Exception) -> int | None:
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    return code if isinstance(code, int) else None
+
+
 def describe_sdk_error(exc: Exception) -> str:
     """Código HTTP o tipo del error: el texto de un SDK puede traer la clave, el prompt o la respuesta entera."""
-    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    return f"código {code}" if isinstance(code, int) else type(exc).__name__
+    code = sdk_error_code(exc)
+    return f"código {code}" if code else type(exc).__name__
 
 
 def describe_validation_error(exc: ValidationError) -> str:
@@ -84,7 +89,7 @@ def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
 
 
 DEFAULT_SCORING_MAX_TOKENS = 8192
-DEFAULT_GENERATION_MAX_TOKENS = 2048
+DEFAULT_GENERATION_MAX_TOKENS = 4096  # incluye los tokens de razonamiento en los modelos que razonan
 
 
 def _accepts_kwarg(fn: object, name: str) -> bool:

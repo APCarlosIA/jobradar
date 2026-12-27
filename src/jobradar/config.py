@@ -46,13 +46,13 @@ class Settings(BaseSettings):
     max_score_batches: int = 3
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     agy_bin: str = "agy"
     agy_model: str = "gemini-helium-medium"
 
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
 
     llm_base_url: str = ""
     llm_api_key: str = ""

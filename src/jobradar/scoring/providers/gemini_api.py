@@ -14,6 +14,7 @@ from jobradar.scoring.providers.base import (
     QuotaExhaustedError,
     describe_sdk_error,
     extract_json_array,
+    sdk_error_code,
 )
 
 
@@ -26,7 +27,7 @@ class GeminiApiProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         min_interval_sec: float = 1.0,
         client: Any | None = None,
     ) -> None:
@@ -60,16 +61,14 @@ class GeminiApiProvider(LLMProvider):
         if elapsed < self.min_interval_sec:
             time.sleep(self.min_interval_sec - elapsed)
 
-        config: dict[str, Any] = (
-            {
-                "response_mime_type": "application/json",
-                "response_schema": list[JobScoreOutput],
-                "temperature": 0.0,
-                "thinking_config": {"thinking_budget": 0},
-            }
-            if json_mode
-            else {"temperature": 0.2}
-        )
+        config: dict[str, Any] = {}
+        if json_mode:
+            config = {"response_mime_type": "application/json", "response_schema": list[JobScoreOutput]}
+        # Desde Gemini 3 la temperatura y thinking_budget están retirados; 3.5 Flash-Lite ya razona lo mínimo
+        if "2.5-flash" in self.model:
+            config["temperature"] = 0.0 if json_mode else 0.2
+            if json_mode:
+                config["thinking_config"] = {"thinking_budget": 0}
         if system_instruction:
             config["system_instruction"] = system_instruction
         if max_output_tokens is not None:
@@ -90,8 +89,7 @@ class GeminiApiProvider(LLMProvider):
                 self.last_usage = (in_tok, cand_tok + thought_tok)
                 return str(getattr(resp, "text", "") or "")
             except Exception as exc:  # noqa: BLE001
-                msg = str(exc).lower()
-                if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
+                if sdk_error_code(exc) == 429:
                     if attempt < 2:
                         time.sleep(2 ** (attempt + 1))
                         continue

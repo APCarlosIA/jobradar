@@ -52,7 +52,7 @@ def test_gemini_scoring_sets_thinking_budget_zero_8192_tokens_and_counts_thought
                 )
                 return SimpleNamespace(text=sample, usage_metadata=usage)
 
-    gemini = GeminiApiProvider(api_key="fake", client=_CapturingClient())
+    gemini = GeminiApiProvider(api_key="fake", model="gemini-2.5-flash", client=_CapturingClient())
     gemini.score_batch("jobs json", system_instruction="SYS")
     assert captured["config"]["max_output_tokens"] == 8192
     assert captured["config"]["thinking_config"] == {"thinking_budget": 0}

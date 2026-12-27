@@ -1,4 +1,4 @@
-"""GroqProvider: proveedor de respaldo opcional con el SDK oficial `groq`."""
+"""GroqProvider: Groq API con el SDK oficial `groq`."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from jobradar.scoring.providers.base import (
     QuotaExhaustedError,
     describe_sdk_error,
     extract_json_array,
+    sdk_error_code,
 )
 
 
@@ -25,7 +26,7 @@ class GroqProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = "openai/gpt-oss-120b",
         client: Any | None = None,
     ) -> None:
         self.api_key = api_key
@@ -62,6 +63,8 @@ class GroqProvider(LLMProvider):
         }
         if max_output_tokens is not None:
             kwargs["max_tokens"] = max_output_tokens
+        if "gpt-oss" in self.model:
+            kwargs["reasoning_effort"] = "low"  # razonar gasta de max_tokens; otras familias rechazan este valor
         try:
             resp = client.chat.completions.create(**kwargs)
             usage = getattr(resp, "usage", None)
@@ -70,9 +73,13 @@ class GroqProvider(LLMProvider):
             self.last_usage = (in_tok, out_tok)
             return str(resp.choices[0].message.content or "")
         except Exception as exc:  # noqa: BLE001
-            msg = str(exc).lower()
-            if "429" in msg or "rate" in msg or "quota" in msg:
+            code = sdk_error_code(exc)
+            if code == 429:
                 raise QuotaExhaustedError(f"Cuota de Groq agotada ({describe_sdk_error(exc)}).") from None
+            if code == 413:  # también se para el lote: reintentarlo igual gastaría los intentos de las ofertas
+                raise QuotaExhaustedError(
+                    f"La petición es demasiado grande para tu plan de Groq ({describe_sdk_error(exc)})."
+                ) from None
             raise ProviderError(f"Error en Groq API ({describe_sdk_error(exc)}).") from None
 
     def score_batch(

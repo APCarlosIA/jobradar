@@ -200,7 +200,16 @@ def test_gemini_and_groq_providers_parse_structured_output() -> None:
     assert groq.score_batch("p")[0].job_id == 7
 
 
-def test_gemini_uses_response_schema_and_zero_temperature() -> None:
+@pytest.mark.parametrize(
+    ("model", "tuning"),
+    [
+        (None, {}),
+        ("gemini-3.8-flash", {}),
+        ("gemini-2.5-flash", {"temperature": 0.0, "thinking_config": {"thinking_budget": 0}}),
+        ("gemini-2.5-flash-lite", {"temperature": 0.0, "thinking_config": {"thinking_budget": 0}}),
+    ],
+)
+def test_gemini_uses_response_schema_and_only_the_parameters_of_its_family(model, tuning) -> None:
     captured: dict = {}
     sample = json.dumps(
         [
@@ -230,11 +239,14 @@ def test_gemini_uses_response_schema_and_zero_temperature() -> None:
                 captured["config"] = config
                 return SimpleNamespace(text=sample)
 
-    gemini = GeminiApiProvider(api_key="fake", client=CapturingGeminiClient())
+    gemini = GeminiApiProvider(api_key="fake", client=CapturingGeminiClient(), **({"model": model} if model else {}))
     gemini.score_batch("prompt")
     assert captured["config"]["response_mime_type"] == "application/json"
     assert "response_schema" in captured["config"]
-    assert captured["config"]["temperature"] == 0.0
+    sent = {key: captured["config"][key] for key in ("temperature", "top_p", "top_k", "thinking_config") if key in captured["config"]}
+    assert sent == tuning
+    gemini.generate_text("prompt")
+    assert ("temperature" in captured["config"]) == bool(tuning) and "thinking_config" not in captured["config"]
 
 
 def test_extract_json_array_preserves_valid_items_when_one_is_malformed() -> None:
@@ -310,7 +322,7 @@ def test_gemini_sends_system_instruction_max_output_tokens_and_tracks_usage() ->
 
     gemini.generate_text("gen payload", system_instruction="GEN_RULES")
     assert captured["config"]["system_instruction"] == "GEN_RULES"
-    assert captured["config"]["max_output_tokens"] == 2048
+    assert captured["config"]["max_output_tokens"] == 4096
 
 
 def test_groq_sends_system_message_max_tokens_and_tracks_usage() -> None:
@@ -331,8 +343,14 @@ def test_groq_sends_system_message_max_tokens_and_tracks_usage() -> None:
     assert out == "# Carta generada"
     assert captured["messages"][0] == {"role": "system", "content": "SYS_GROQ"}
     assert captured["messages"][1] == {"role": "user", "content": "user payload"}
-    assert captured["max_tokens"] == 2048
+    assert captured["max_tokens"] == 4096
+    assert captured["model"] == "openai/gpt-oss-120b" and captured["reasoning_effort"] == "low"
     assert groq.last_usage == (800, 210)
+
+    # Otras familias de Groq rechazan reasoning_effort: con un modelo antiguo o distinto no se envía
+    captured.clear()
+    GroqProvider(api_key="fake", model="llama-3.1-8b-instant", client=CapturingGroqClient()).generate_text("p")
+    assert "reasoning_effort" not in captured
 
 
 def test_agy_cli_combines_system_instruction_with_user_prompt(monkeypatch) -> None:
@@ -433,6 +451,32 @@ def test_sdk_errors_do_not_show_the_key(monkeypatch, build, text) -> None:
     with pytest.raises(ProviderError) as info:
         build(exc).check_connection()
     assert "clave-ficticia" not in str(info.value) and "418" in str(info.value)
+
+
+@pytest.mark.parametrize("build", [_failing_gemini, _failing_groq])
+@pytest.mark.parametrize(
+    ("code", "text", "is_quota"),
+    [
+        (429, "Too Many Requests", True),
+        (400, "failed to generate JSON: quota 429 rate", False),
+        (500, "could not generate", False),
+        (None, "rate 429", False),
+    ],
+)
+def test_quota_is_detected_by_status_code_and_not_by_words(monkeypatch, build, code, text, is_quota) -> None:
+    monkeypatch.setattr("jobradar.scoring.providers.gemini_api.time.sleep", lambda _s: None)
+    exc = RuntimeError(text)
+    exc.code = code  # google-genai usa `code` y groq `status_code`
+    with pytest.raises(ProviderError) as info:
+        build(exc).generate_text("p")
+    assert isinstance(info.value, QuotaExhaustedError) == is_quota
+
+
+def test_groq_request_over_the_plan_limit_stops_without_spending_attempts() -> None:
+    exc = RuntimeError("Request too large: tokens per minute")
+    exc.status_code = 413
+    with pytest.raises(QuotaExhaustedError, match="demasiado grande.*413"):
+        _failing_groq(exc).generate_text("p")
 
 
 def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:
