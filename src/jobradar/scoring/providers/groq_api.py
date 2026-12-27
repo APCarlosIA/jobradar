@@ -7,7 +7,6 @@ from typing import Any
 from jobradar.models import JobScoreOutput
 from jobradar.scoring.providers.base import (
     DEFAULT_GENERATION_MAX_TOKENS,
-    DEFAULT_SCORING_MAX_TOKENS,
     LLMProvider,
     ProviderError,
     QuotaExhaustedError,
@@ -22,6 +21,7 @@ class GroqProvider(LLMProvider):
 
     name = "groq"
     supports_system_instruction = True
+    batch_size = 5  # el plan gratuito de Groq limita gpt-oss-120b a 8.000 tokens por minuto
 
     def __init__(
         self,
@@ -87,7 +87,7 @@ class GroqProvider(LLMProvider):
         prompt: str,
         *,
         system_instruction: str | None = None,
-        max_output_tokens: int | None = DEFAULT_SCORING_MAX_TOKENS,
+        max_output_tokens: int | None = 2048,
     ) -> list[JobScoreOutput]:
         return extract_json_array(
             self._complete(

@@ -479,6 +479,37 @@ def test_groq_request_over_the_plan_limit_stops_without_spending_attempts() -> N
         _failing_groq(exc).generate_text("p")
 
 
+def test_groq_scores_in_small_batches_within_free_plan_limit() -> None:
+    captured: dict = {}
+    sample = json.dumps([
+        {
+            "job_id": 7,
+            "score_total": 80,
+            "subpuntuaciones": {
+                "encaje_tecnico": 80,
+                "codigo_agentes": 80,
+                "salario_vs_actual": 80,
+                "remoto_flexibilidad": 80,
+                "crecimiento_producto": 80,
+            },
+            "razones": ["ok"],
+            "riesgos": [],
+            "skills_que_faltan": [],
+            "veredicto": "aplicar",
+            "comparacion_actual": "Mejor.",
+        }
+    ])
+
+    def create(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=sample))])
+
+    groq = GroqProvider(api_key="fake", client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    assert groq.batch_size == 5
+    assert groq.score_batch("p")[0].job_id == 7
+    assert captured["max_tokens"] == 2048
+
+
 def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:
     provider = AgyCliProvider(agy_bin="agy")
 
