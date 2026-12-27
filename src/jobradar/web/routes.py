@@ -803,6 +803,8 @@ def delete_project_proposal(
 _MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 _MAX_PDF_PAGES = 30
 
+_profile_lock = threading.Lock()  # dos guardados a la vez mezclarían preferencias, CV y LinkedIn
+
 
 def _read_profile_file(upload: UploadFile | None) -> tuple[str, bytes, str] | None:
     """Valida un CV o un LinkedIn subido y devuelve `(extensión, contenido, texto)`; `ValueError` si no sirve."""
@@ -883,7 +885,7 @@ def profile_save(
     request: Request,
     seniority: str = Form(""),
     target_roles: str = Form(""),
-    country: str = Form("España"),
+    country: str = Form(""),
     allowed_cities: str = Form(""),
     allow_remote_spain: str = Form(""),
     allow_remote_eu: str = Form(""),
@@ -911,113 +913,127 @@ def profile_save(
     db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
-    current_prefs = load_preferences(pdir)
-    first_save = not has_configured_profile(pdir)
 
     def reject(prefs: Preferences, error: str, field: str = "") -> HTMLResponse:
+        error += " No se ha guardado nada"
         if any(upload and upload.filename for upload in (cv_file, linkedin_file)):
-            error += " No se ha guardado nada: vuelve a elegir tus archivos."  # el navegador no los conserva
+            error += ": vuelve a elegir tus archivos"  # el navegador no los conserva
+        error += "."
         ctx = _build_profile_view_context(prefs=prefs, error=error)
         ctx |= {"error_field": field, "cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
         return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
-    try:
-        weights = WeightsConfig(
-            encaje_tecnico=w_encaje_tecnico,
-            codigo_agentes=w_codigo_agentes,
-            salario_vs_actual=w_salario_vs_actual,
-            remoto_flexibilidad=w_remoto_flexibilidad,
-            crecimiento_producto=w_crecimiento_producto,
-        )
-        updated_prefs = Preferences(
-            seniority=seniority.strip() or current_prefs.seniority,
-            target_roles=_split_csv_lines(target_roles),
-            locations=LocationsConfig(
-                country=country.strip() or current_prefs.locations.country,
-                allowed_cities=_split_csv_lines(allowed_cities) or current_prefs.locations.allowed_cities,
-                allow_remote_spain=bool(allow_remote_spain),
-                allow_remote_eu=bool(allow_remote_eu),
-                remote_min_preference=(
-                    remote_min_preference
-                    if remote_min_preference in {"remote", "hybrid", "onsite"}
-                    else "hybrid"
-                ),
-            ),
-            salary=SalaryConfig(
-                current_gross_eur=max(0, current_gross_eur),
-                min_target_gross_eur=max(0, min_target_gross_eur),
-                three_year_goal_eur=max(0, three_year_goal_eur),
-            ),
-            weights=weights,
-            technologies=TechnologiesConfig(
-                want_more=_split_csv_lines(want_more),
-                want_less=_split_csv_lines(want_less),
-            ),
-            favorite_companies=_split_csv_lines(favorite_companies),
-            blacklist_companies=current_prefs.blacklist_companies,
-            dealbreakers=_split_csv_lines(dealbreakers),
-            max_age_days=current_prefs.max_age_days,
-            ats_max_age_days=current_prefs.ats_max_age_days,
-            anonymize=AnonymizeConfig(
-                enabled=True,
-                candidate_name=candidate_name.strip(),
-                keep_city=keep_city.strip() or current_prefs.anonymize.keep_city,
-                keep_current_role=keep_current_role.strip() or current_prefs.anonymize.keep_current_role,
-            ),
-            rubric=current_prefs.rubric,
-        )
-    except ValueError as exc:
-        return reject(current_prefs, str(exc))
-
-    field = "candidate_name"
-    try:
-        if not updated_prefs.anonymize.candidate_name:
-            raise ValueError(
-                "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
-            )
-        field = "target_roles"
-        if not updated_prefs.target_roles:
-            raise ValueError("Escribe al menos un puesto que buscas.")
-        field = "cv_file"
-        cv_upload = _read_profile_file(cv_file)
-        field = "linkedin_file"
-        linkedin_upload = _read_profile_file(linkedin_file)
-    except ValueError as exc:
-        return reject(updated_prefs, str(exc), field)
-
-    pdir.mkdir(parents=True, exist_ok=True)
-    save_preferences(updated_prefs, pdir)
-
-    if cv_upload is not None:
-        ext, content, text = cv_upload
-        if ext == ".pdf":
-            (pdir / "cv.md").unlink(missing_ok=True)  # el extractor prefiere cv.pdf: evita CVs duplicados
-            (pdir / "cv.pdf").write_bytes(content)
-        else:
-            (pdir / "cv.pdf").unlink(missing_ok=True)
-            (pdir / "cv.md").write_text(text + "\n", encoding="utf-8")
-    elif cv_text.strip():
-        (pdir / "cv.pdf").unlink(missing_ok=True)  # si no, cv.pdf antiguo taparía el texto nuevo
-        (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
-
-    linkedin = linkedin_upload[2] if linkedin_upload else linkedin_text.strip()  # la casilla llega con el texto anterior
-    if linkedin:
-        (pdir / "linkedin.md").write_text(linkedin + "\n", encoding="utf-8")
-    if projects_text.strip():
-        (pdir / "projects.md").write_text(projects_text.strip() + "\n", encoding="utf-8")
-
-    build_profile_summary(pdir)
-
-    msg = "Perfil guardado."
-    if pipeline_lock.acquire(blocking=False):
+    with _profile_lock:
+        current_prefs = load_preferences(pdir)
+        first_save = not has_configured_profile(pdir)
         try:
-            updated = recalculate_stored_scores_if_needed(db, updated_prefs)
-        finally:
-            pipeline_lock.release()
-        if updated:
-            msg += f" {updated} {'nota recalculada' if updated == 1 else 'notas recalculadas'}."
-    else:
-        msg += " Hay una búsqueda o puntuación en curso: las notas se recalcularán la próxima vez que puntúes."
+            weights = WeightsConfig(
+                encaje_tecnico=w_encaje_tecnico,
+                codigo_agentes=w_codigo_agentes,
+                salario_vs_actual=w_salario_vs_actual,
+                remoto_flexibilidad=w_remoto_flexibilidad,
+                crecimiento_producto=w_crecimiento_producto,
+            )
+            updated_prefs = Preferences(
+                seniority=seniority.strip() or Preferences.model_fields["seniority"].default,
+                target_roles=_split_csv_lines(target_roles),
+                locations=LocationsConfig(
+                    country=country.strip(),
+                    allowed_cities=_split_csv_lines(allowed_cities),
+                    allow_remote_spain=bool(allow_remote_spain),
+                    allow_remote_eu=bool(allow_remote_eu),
+                    remote_min_preference=(
+                        remote_min_preference
+                        if remote_min_preference in {"remote", "hybrid", "onsite"}
+                        else "hybrid"
+                    ),
+                ),
+                salary=SalaryConfig(
+                    current_gross_eur=max(0, current_gross_eur),
+                    min_target_gross_eur=max(0, min_target_gross_eur),
+                    three_year_goal_eur=max(0, three_year_goal_eur),
+                ),
+                weights=weights,
+                technologies=TechnologiesConfig(
+                    want_more=_split_csv_lines(want_more),
+                    want_less=_split_csv_lines(want_less),
+                ),
+                favorite_companies=_split_csv_lines(favorite_companies),
+                blacklist_companies=current_prefs.blacklist_companies,
+                dealbreakers=_split_csv_lines(dealbreakers),
+                max_age_days=current_prefs.max_age_days,
+                ats_max_age_days=current_prefs.ats_max_age_days,
+                anonymize=AnonymizeConfig(
+                    enabled=True,
+                    candidate_name=candidate_name.strip(),
+                    keep_city=keep_city.strip(),
+                    keep_current_role=keep_current_role.strip(),
+                ),
+                rubric=current_prefs.rubric,
+            )
+        except ValueError as exc:
+            return reject(current_prefs, str(exc))
+
+        field = "candidate_name"
+        try:
+            if not any(ch.isalnum() for ch in updated_prefs.anonymize.candidate_name):
+                raise ValueError(
+                    "Indica tu nombre completo en 'Nombre a ocultar': se elimina antes de enviar tu CV al modelo."
+                )
+            field = "target_roles"
+            if not updated_prefs.target_roles:
+                raise ValueError("Escribe al menos un puesto que buscas.")
+            field = "cv_file"
+            cv_upload = _read_profile_file(cv_file)
+            if cv_upload is None and not cv_text.strip() and (pdir / "cv.pdf").exists():
+                try:
+                    extract_pdf_text(pdir / "cv.pdf")
+                except Exception:  # noqa: BLE001
+                    raise ValueError(
+                        "El CV que tenías guardado está dañado y no se puede leer. Súbelo otra vez o pega su texto."
+                    ) from None
+            field = "linkedin_file"
+            linkedin_upload = _read_profile_file(linkedin_file)
+        except ValueError as exc:
+            return reject(updated_prefs, str(exc), field)
+
+        pdir.mkdir(parents=True, exist_ok=True)
+        save_preferences(updated_prefs, pdir)
+
+        if cv_upload is not None:
+            ext, content, text = cv_upload
+            if ext == ".pdf":
+                (pdir / "cv.md").unlink(missing_ok=True)  # el extractor prefiere cv.pdf: evita CVs duplicados
+                (pdir / "cv.pdf").write_bytes(content)
+            else:
+                (pdir / "cv.pdf").unlink(missing_ok=True)
+                (pdir / "cv.md").write_text(text + "\n", encoding="utf-8")
+        elif cv_text.strip():
+            (pdir / "cv.pdf").unlink(missing_ok=True)  # si no, cv.pdf antiguo taparía el texto nuevo
+            (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
+        else:
+            (pdir / "cv.md").unlink(missing_ok=True)  # casilla vaciada; un cv.pdf no sale en ella y se conserva
+
+        linkedin = linkedin_upload[2] if linkedin_upload else linkedin_text.strip()  # la casilla llega con el texto anterior
+        for name, content in (("linkedin.md", linkedin), ("projects.md", projects_text.strip())):
+            if content:
+                (pdir / name).write_text(content + "\n", encoding="utf-8")
+            else:
+                (pdir / name).unlink(missing_ok=True)
+
+        build_profile_summary(pdir)
+
+        msg = "Perfil guardado."
+        if pipeline_lock.acquire(blocking=False):
+            try:
+                updated = recalculate_stored_scores_if_needed(db, updated_prefs)
+            finally:
+                pipeline_lock.release()
+            if updated:
+                msg += f" {updated} {'nota recalculada' if updated == 1 else 'notas recalculadas'}."
+        else:
+            msg += " Hay una búsqueda o puntuación en curso: las notas se recalcularán la próxima vez que puntúes."
+
     next_page = "/profile"
     if first_save and not is_default_configured():
         next_page = "/ai"
@@ -1029,9 +1045,9 @@ _ai_test_lock = threading.Lock()
 
 
 def _ai_view(
-    request: Request, *, msg: str = "", error: str = "", form: dict[str, str] | None = None, status: int = 200, **extra
+    request: Request, *, msg: str = "", error: str = "", opened: str = "", status: int = 200, **extra
 ) -> HTMLResponse:
-    """Página /ai. De las claves solo sale si hay una guardada."""
+    """Página /ai. Muestra solo lo guardado, nunca lo enviado, y de las claves solo si hay una."""
     settings = get_settings()
     providers = dict(configured_providers())
     current = default_provider_name()
@@ -1048,11 +1064,6 @@ def _ai_view(
         "api": empty if is_local else compatible,
         "local": compatible if is_local else empty,
     }
-    opened = current if ready else ""
-    if form is not None:
-        opened = form["option"]
-        if opened in fields:
-            fields[opened] = {**fields[opened], "base_url": form["base_url"], "model": form["model"]}
     for values in fields.values():
         # Una dirección con usuario o parámetros puede llevar una clave dentro
         if any(mark in values.get("base_url", "") for mark in "@?#"):
@@ -1060,7 +1071,7 @@ def _ai_view(
     ctx = {
         "fields": fields,
         "current": current if ready else "",
-        "opened": opened,
+        "opened": opened or (current if ready else ""),
         "hidden_vars": hidden_by_system(),
         "banner_message": msg or None,
         "error": error or None,
@@ -1086,11 +1097,12 @@ def ai_save(
     try:
         save_ai_settings(values_from_form(option, api_key, base_url, model), ENV_FILE)
     except ProviderError as exc:
-        form = {"option": option, "base_url": base_url, "model": model}
-        return _ai_view(request, error=str(exc), form=form, status=400)
+        return _ai_view(request, error=str(exc), opened=option or "ninguna", status=400)
     msg = "IA guardada. Pulsa «Probar conexión» para comprobar que responde."
     if had_key and not get_settings().llm_api_key:
         msg += " La clave anterior se ha borrado porque era de otra dirección; si esta necesita clave, pégala y guarda."
+    if pipeline_lock.locked():
+        msg += " Hay una búsqueda o puntuación en curso: si está puntuando, terminará con la IA anterior."
     return RedirectResponse(url=f"/ai?msg={quote_plus(msg)}", status_code=303)
 
 

@@ -21,7 +21,7 @@
 <p class="measure mt-2 text-soft">Se guarda en este equipo, en la carpeta profile.</p>
 {{ ui.notices(banner_message, error) }}
 
-<form method="post" action="/profile" enctype="multipart/form-data" class="mt-8">
+<form method="post" action="/profile" enctype="multipart/form-data" data-loading-text="Guardando…" class="mt-8">
   <section class="section">
     <div>
       <h2>Cuánto pesa cada criterio</h2>
@@ -84,7 +84,7 @@
   <section class="section">
     <div>
       <h2>Qué ve la IA</h2>
-      <p class="text-soft">Recibe tu experiencia y lo que pongas en esta página, sueldos incluidos. {% if prefs.anonymize.enabled %}Antes se ocultan tu nombre, tu contacto y tu dirección.{% else %}Ahora mismo no se oculta nada: guarda el perfil para ocultar tu nombre, tu contacto y tu dirección.{% endif %}</p>
+      <p class="text-soft">Recibe tu experiencia y lo que pongas en esta página, sueldos incluidos. {% if prefs.anonymize.enabled and not prefs.anonymize.candidate_name %}<strong class="font-normal text-alert">Falta tu nombre: sin él no se puede ocultar en tu CV, y la IA no se usará hasta que lo escribas.</strong>{% elif prefs.anonymize.enabled %}Antes se ocultan tu nombre, tu contacto y tu dirección.{% else %}Ahora mismo no se oculta nada: guarda el perfil para ocultar tu nombre, tu contacto y tu dirección.{% endif %}</p>
     </div>
     <div class="min-w-0 space-y-4">
       <div class="grid gap-4 sm:grid-cols-3">

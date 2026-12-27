@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -22,6 +23,7 @@ AI_VARS = frozenset({
     "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL",
 })
 _PROVIDERS = {"gemini", "groq", "agy", "compatible"}
+_KEY_LIKE = re.compile(r"(?<![A-Za-z0-9])(?:sk-|gsk_|AIza)[\w-]{16,}")  # OpenAI y Claude, Groq, Google
 _save_lock = threading.Lock()
 
 
@@ -34,7 +36,7 @@ def _read_settings(env_file: Path) -> Settings:
     try:
         return Settings(_env_file=env_file)
     except ValidationError as exc:
-        raise ProviderError(f"Hay ajustes no válidos en {env_file.name}: {describe_validation_error(exc)}.") from None
+        raise ProviderError(f"Hay ajustes no válidos en .env: {describe_validation_error(exc)}.") from None
 
 
 def _origin(url: str) -> tuple | None:
@@ -51,6 +53,8 @@ def _validate(values: dict[str, str]) -> None:
     for name, value in values.items():
         if not value.isprintable() or (name.endswith("_API_KEY") and not value.isascii()):
             raise ProviderError(f"{name} contiene saltos de línea o caracteres no válidos; cópialo de nuevo.")
+        if not name.endswith("_API_KEY") and _KEY_LIKE.search(value):
+            raise ProviderError(f"{name} parece una clave: pégala en la casilla de la clave.")
     if values.get("DEFAULT_LLM_PROVIDER", "gemini") not in _PROVIDERS:
         raise ProviderError("Elige una de las IA de la lista.")
     if "LLM_BASE_URL" in values:

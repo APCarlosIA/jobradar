@@ -20,7 +20,7 @@ from jobradar.config import ENV_FILE, Settings, get_settings
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.providers import get_provider, is_default_configured
 from jobradar.scoring.providers.base import LLMProvider, ProviderError
-from jobradar.web import ai_settings
+from jobradar.web import ai_settings, routes
 from jobradar.web.ai_settings import save_ai_settings
 from jobradar.web.app import create_app, mint_login_ticket
 
@@ -296,9 +296,44 @@ def test_bad_ai_form_saves_nothing_and_does_not_return_the_key(client, data) -> 
     assert ENV_FILE.read_text() == "# nota\n"
 
 
-def test_failed_form_keeps_address_and_model(client) -> None:
-    html = client.post("/ai", data={"option": "api", "base_url": "http://example.com/v1", "model": "mi-modelo"}).text
-    assert 'value="http://example.com/v1"' in html and 'value="mi-modelo"' in html
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"base_url": KEY},
+        {"base_url": f"https://example.com/{KEY}?x=1"},
+        {"base_url": f"http://example.com/{KEY}"},
+        {"base_url": "http://example.com/v1", "model": KEY},
+    ],
+)
+def test_key_pasted_in_another_field_does_not_come_back(client, wrong) -> None:
+    saved = {"option": "api", "base_url": "https://api.example.com/v1", "model": "mi-modelo"}
+    client.post("/ai", data=saved)
+    reply = client.post("/ai", data={**saved, **wrong}, follow_redirects=False)
+    assert reply.status_code == 400 and KEY not in reply.text
+    assert 'value="https://api.example.com/v1"' in reply.text and 'value="mi-modelo"' in reply.text  # lo guardado
+
+
+@pytest.mark.parametrize("fake", ["sk-ficticia-0123456789abcdef", "AIzaFicticia0123456789abcdef", "gsk_ficticia0123456789abcdef"])
+@pytest.mark.parametrize("field", ["model", "base_url"])
+def test_value_that_looks_like_a_key_is_not_saved_as_model_or_address(client, field, fake) -> None:
+    data = {"option": "api", "base_url": "https://api.example.com/v1", "model": "m"}
+    data[field] = fake if field == "model" else f"https://api.example.com/{fake}"
+    reply = client.post("/ai", data=data, follow_redirects=False)
+    assert reply.status_code == 400 and "parece una clave" in reply.text and fake not in reply.text
+    assert not ENV_FILE.exists()
+
+
+def test_saving_the_ai_during_a_run_says_the_run_keeps_the_previous_one(client) -> None:
+    data = {"option": "local", "base_url": LOCAL, "model": "m"}
+    assert "IA anterior" not in client.post("/ai", data=data).text
+    with routes.pipeline_lock:
+        assert "IA anterior" in client.post("/ai", data=data).text
+
+
+def test_invalid_setting_error_names_the_real_file(client) -> None:
+    ENV_FILE.write_text("PORT=no-es-un-numero\n")
+    reply = client.post("/ai", data={"option": "gemini", "api_key": KEY, "model": "m"}, follow_redirects=False)
+    assert reply.status_code == 400 and "no válidos en .env:" in reply.text and ".env." not in reply.text
 
 
 def test_system_variables_are_announced_and_block_useless_saves(client, monkeypatch) -> None:
@@ -454,6 +489,95 @@ def test_first_profile_with_ai_stays_in_profile(client, profile_dir) -> None:
     client.post("/ai", data={"option": "gemini", "api_key": KEY, "model": "m"})
     first = client.post("/profile", data={**PROFILE, "cv_text": "CV"}, follow_redirects=False)
     assert first.headers["location"].startswith("/profile?msg=")
+
+
+def test_two_saves_at_once_do_not_mix(client, profile_dir, monkeypatch) -> None:
+    first_saved, real_save, replies = threading.Event(), routes.save_preferences, []
+
+    def slow_first(prefs, pdir):
+        real_save(prefs, pdir)
+        if prefs.anonymize.candidate_name == "Ana Uno":
+            first_saved.set()
+            time.sleep(0.5)  # sin cerrojo, el segundo guardado entero cabe aquí
+
+    monkeypatch.setattr(routes, "save_preferences", slow_first)
+
+    def save(name: str) -> None:
+        data = {**PROFILE, "candidate_name": name, "cv_text": f"CV de {name}", "linkedin_text": f"LinkedIn de {name}"}
+        replies.append(client.post("/profile", data=data, follow_redirects=False).status_code)
+
+    threads = [threading.Thread(target=save, args=(name,)) for name in ("Ana Uno", "Eva Dos")]
+    threads[0].start()
+    assert first_saved.wait(5)
+    threads[1].start()
+    for thread in threads:
+        thread.join(10)
+    assert replies == [303, 303]
+    name = load_preferences().anonymize.candidate_name
+    assert (profile_dir / "cv.md").read_text() == f"CV de {name}\n"
+    assert (profile_dir / "linkedin.md").read_text() == f"LinkedIn de {name}\n"
+
+
+def test_profile_form_shows_it_is_working(client) -> None:
+    form = client.get("/profile").text.split('action="/profile"')[1].split(">")[0]
+    assert 'data-loading-text="Guardando…"' in form
+
+
+def test_cleared_fields_are_saved_empty(client, profile_dir) -> None:
+    full = {
+        "seniority": "Senior", "country": "Portugal", "allowed_cities": "Lisboa", "keep_city": "Lisboa",
+        "keep_current_role": "Jefa de planta", "want_more": "Triaje", "want_less": "Turnos",
+        "favorite_companies": "Clínica", "dealbreakers": "Noches", "current_gross_eur": "20000",
+        "min_target_gross_eur": "25000", "three_year_goal_eur": "30000",
+        "cv_text": "CV previo", "linkedin_text": "LinkedIn previo", "projects_text": "Proyecto previo",
+    }
+    client.post("/profile", data={**PROFILE, **full})
+    assert load_preferences().locations.country == "Portugal"
+    reply = client.post("/profile", data={**PROFILE, **dict.fromkeys(full, "")}, follow_redirects=False)
+    assert reply.status_code == 303
+    prefs = load_preferences()
+    assert prefs.seniority == "Según la experiencia del CV"
+    assert (prefs.locations.country, prefs.locations.allowed_cities) == ("", [])
+    assert (prefs.anonymize.keep_city, prefs.anonymize.keep_current_role) == ("", "")
+    assert (prefs.technologies.want_more, prefs.technologies.want_less) == ([], [])
+    assert (prefs.favorite_companies, prefs.dealbreakers) == ([], [])
+    assert set(prefs.salary.model_dump().values()) == {0}
+    assert "previo" not in (profile_dir / "profile_summary.json").read_text()
+
+
+def test_blank_cv_box_keeps_the_uploaded_pdf(client, profile_dir) -> None:
+    client.post("/profile", data=PROFILE, files={"cv_file": ("cv.pdf", _pdf("Triaje"), "application/pdf")})
+    client.post("/profile", data={**PROFILE, "cv_text": ""})
+    assert "Triaje" in (profile_dir / "profile_summary.json").read_text()
+
+
+@pytest.mark.parametrize("name", ["", "  ", "—"])
+def test_name_cannot_be_cleared(client, profile_dir, name) -> None:
+    client.post("/profile", data={**PROFILE, "cv_text": "Ana Prueba, enfermera"})
+    before = _files(profile_dir)
+    reply = client.post("/profile", data={**PROFILE, "candidate_name": name}, follow_redirects=False)
+    assert reply.status_code == 400 and 'id="candidate_name-error"' in reply.text
+    assert _files(profile_dir) == before
+
+
+def test_page_warns_when_there_is_no_name_to_hide(client, profile_dir) -> None:
+    assert "Falta tu nombre" in client.get("/profile").text
+    client.post("/profile", data=PROFILE)
+    assert "Falta tu nombre" not in client.get("/profile").text
+
+
+def test_damaged_saved_cv_is_asked_again_and_nothing_is_written(client, profile_dir) -> None:
+    profile_dir.mkdir()
+    (profile_dir / "cv.pdf").write_bytes(b"%PDF-roto")
+    before = _files(profile_dir)
+    data = {**PROFILE, "linkedin_text": "nuevo"}
+    reply = client.post("/profile", data=data, follow_redirects=False)
+    assert reply.status_code == 400 and _files(profile_dir) == before
+    assert "dañado" in reply.text.split('id="cv_file-error"')[1].split("</strong>")[0]
+    fixed = client.post(
+        "/profile", data=data, files={"cv_file": ("cv.pdf", _pdf("Triaje"), "application/pdf")}, follow_redirects=False
+    )
+    assert fixed.status_code == 303
 
 
 # --- joboffers ----------------------------------------------------------------------
