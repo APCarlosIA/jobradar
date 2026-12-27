@@ -767,7 +767,7 @@ def test_jobs_list_explains_capped_score_and_keeps_filters_in_url(tmp_path, monk
 
         r = client.get("/jobs/partial?q=tope&max_days=30&sort=score")
         assert r.headers["HX-Replace-Url"] == "/?q=tope"
-        assert "pero se queda en 45 porque «Código y agentes» no llega al mínimo" in r.text
+        assert "pero se queda en 45 porque «Trabajo que quieres» no llega al mínimo" in r.text
 
         # Con otros pesos la nota guardada ya no corresponde: se avisa y no se inventa un tope
         prefs_file.write_text(

@@ -9,13 +9,15 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 
+import jobradar.db as db_mod
 from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.generation.projects import build_project_proposals_messages
 from jobradar.generation.writer import build_generation_messages
 from jobradar.models import Job
 from jobradar.profile.builder import ProfileSummary, build_profile_summary
-from jobradar.profile.preferences import Preferences, SalaryConfig, search_queries, search_terms
+from jobradar.profile.preferences import Preferences, SalaryConfig, load_preferences, search_queries, search_terms
 from jobradar.scoring.prompts import build_batch_scoring_messages
 from jobradar.scoring.prefilter import compute_prefilter_prefs_hash, evaluate_prefilter, matches_target_role
 from jobradar.sources.adzuna import AdzunaSource
@@ -25,6 +27,7 @@ from jobradar.sources.jobicy import JobicySource
 from jobradar.sources.jooble import JoobleSource
 from jobradar.sources.jsearch import JSearchSource
 from jobradar.sources.workingnomads import WorkingNomadsSource
+from jobradar.web.app import create_app
 
 
 def _evaluate(title: str, *roles: str, description: str = "Descripción de la oferta.") -> tuple[bool, str | None]:
@@ -333,3 +336,28 @@ def test_workingnomads_keeps_non_tech_offers_for_the_roles(monkeypatch: pytest.M
     ]
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: MagicMock(json=lambda: items))
     assert [job.title for job in WorkingNomadsSource().fetch()] == ["Graphic Designer"]
+
+
+def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'web.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    _save_prefs("{}")
+    with TestClient(create_app()) as client:
+        for path in ("/manual", "/profile"):
+            html = client.get(path).text
+            assert not [value for value in ("Valencia", "AI Engineer", "Empresa Actual", "Código y agentes") if value in html]
+        assert "varias formas" in html
+        assert "Trabajo que quieres" in html
+
+        client.post("/manual", data={"title": "Enfermera", "company": "Clínica", "description": "Turno de noche"})
+        with db_mod.get_session_factory()() as db:
+            assert db.query(Job).filter_by(company="Clínica").one().location == "Remoto"
+
+        # Sueldos en blanco = no indicados, no los del autor
+        saved = client.post(
+            "/profile", data={"candidate_name": "Ana Prueba", "current_gross_eur": ""}, follow_redirects=False
+        )
+        assert saved.status_code == 303
+        assert load_preferences().salary == SalaryConfig()

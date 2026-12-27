@@ -9,7 +9,7 @@
 {% endmacro %}
 {% macro money(name, label, value) %}
 <label class="field"><span>{{ label }}</span>
-  <input id="{{ name }}" type="number" min="0" name="{{ name }}" value="{{ value }}" class="input" />
+  <input id="{{ name }}" type="number" min="0" name="{{ name }}" value="{{ value or '' }}" class="input" />
 </label>
 {% endmacro %}
 
@@ -25,7 +25,7 @@
       <p class="text-soft">Los cinco deben sumar 100. Al guardar se recalculan las notas, sin gastar IA.</p>
     </div>
     <div class="min-w-0">
-      {% set weights = [('encaje_tecnico', 'Encaje técnico'), ('codigo_agentes', 'Código y agentes'), ('salario_vs_actual', 'Salario'), ('remoto_flexibilidad', 'Remoto'), ('crecimiento_producto', 'Producto')] %}
+      {% set weights = [('encaje_tecnico', 'Encaje técnico'), ('codigo_agentes', 'Trabajo que quieres'), ('salario_vs_actual', 'Salario'), ('remoto_flexibilidad', 'Remoto'), ('crecimiento_producto', 'Producto')] %}
       <div id="weights" class="grid grid-cols-2 items-end gap-4 sm:grid-cols-5">
         {% for key, label in weights %}
         <label class="field"><span>{{ label }}</span>
@@ -45,7 +45,7 @@
   <section class="section">
     <h2>Qué buscas</h2>
     <div class="grid gap-4 sm:grid-cols-2">
-      {{ text('target_roles', 'Puestos, separados por comas', prefs.target_roles | join(', '), wide=true) }}
+      {{ text('target_roles', 'Puestos, separados por comas. Escribe varias formas del mismo: Enfermera, Nurse', prefs.target_roles | join(', '), wide=true) }}
       {{ text('seniority', 'Tu nivel real', prefs.seniority) }}
       {{ text('favorite_companies', 'Empresas favoritas, separadas por comas', prefs.favorite_companies | join(', ')) }}
       {{ text('want_more', 'Tecnologías que quieres usar más', prefs.technologies.want_more | join(', '), wide=true) }}
