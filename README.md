@@ -59,7 +59,7 @@ Al principio verás cinco ofertas de ejemplo. Desaparecen cuando llegan las prim
 
 **Si la prueba falla por el modelo**, cambia su nombre en la página **IA**. Los proveedores retiran modelos y el que viene escrito puede haber caducado. Consulta los retirados y sus sustitutos en [Gemini](https://aistudio.google.com/docs/deprecations) o en [Groq](https://console.groq.com/docs/deprecations).
 
-**OpenAI y Claude** necesitan una clave de API. Las direcciones son `https://api.openai.com/v1` y `https://api.anthropic.com/v1/`.
+**OpenAI y Claude** necesitan una clave de API. Las direcciones son `https://api.openai.com/v1` y `https://api.anthropic.com/v1/`. Anthropic ofrece esta última [para hacer pruebas](https://platform.claude.com/docs/en/api/openai-sdk), no como solución a largo plazo.
 
 ### Ollama
 
@@ -107,7 +107,7 @@ Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos
 
 Las claves de las fuentes, el correo, los avisos por Telegram y la búsqueda automática se configuran en `~/.joboffers/.env`; créalo si no existe. [`.env.example`](.env.example) explica cada variable. Reinicia la aplicación después de cambiarlo.
 
-La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática.
+La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática, si hay ofertas que avisar.
 
 ## Docker
 
@@ -164,4 +164,4 @@ Las pruebas usan respuestas simuladas y se ejecutan con ruff en cada cambio de `
 
 ## Licencia
 
-[MIT](LICENSE). Incluye dos componentes de terceros: la tipografía Encode Sans, con licencia [SIL OFL 1.1](src/jobradar/web/static/fonts/OFL.txt), y [HTMX 2.0.4](https://github.com/bigskysoftware/htmx/blob/v2.0.4/LICENSE), con licencia Zero-Clause BSD.
+[MIT](LICENSE). Incluye componentes de terceros: la tipografía Encode Sans, con licencia [SIL OFL 1.1](src/jobradar/web/static/fonts/OFL.txt); [HTMX 2.0.4](https://github.com/bigskysoftware/htmx/blob/v2.0.4/LICENSE), con licencia Zero-Clause BSD; y CSS generado con [Tailwind CSS 3.4.17](https://github.com/tailwindlabs/tailwindcss/blob/v3.4.17/LICENSE), con licencia MIT.
