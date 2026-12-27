@@ -53,6 +53,7 @@ from jobradar.scoring.scorer import (
     recalculate_stored_scores_if_needed,
     score_pending_jobs,
 )
+from jobradar.sources.base import parse_salary
 from jobradar.sources.manual import build_manual_job
 from jobradar.web.ai_settings import hidden_by_system, save_ai_settings, values_from_form
 from jobradar.web.refresh_manager import pipeline_lock, refresh_manager
@@ -904,6 +905,21 @@ def profile_view(request: Request, msg: str = "") -> HTMLResponse:
     return request.app.state.templates.TemplateResponse(request, "profile.html", ctx)
 
 
+# Más estricto que `parse_salary`, que en una oferta se queda con la primera cifra que encuentre
+_SALARY_RE = re.compile(
+    r"(?:\d{1,8}|\d{1,3}([., \u00a0\u202f])\d{3}(?:\1\d{3})?)(?:[.,]\d{1,2})?\s?k?\s?(?:€|eur|euros?)?", re.IGNORECASE
+)
+
+
+def _read_salary(raw: str) -> int:
+    """Sueldo escrito a mano, 0 si está en blanco; `ValueError` si no es un importe."""
+    if not raw.strip():
+        return 0
+    if not _SALARY_RE.fullmatch(raw.strip()):
+        raise ValueError("Esto no parece un sueldo. Escribe solo el importe bruto anual, por ejemplo 25.000.")
+    return parse_salary(raw) or 0
+
+
 @router.post("/profile", response_model=None)
 def profile_save(
     request: Request,
@@ -914,9 +930,9 @@ def profile_save(
     allow_remote_spain: str = Form(""),
     allow_remote_eu: str = Form(""),
     remote_min_preference: str = Form("hybrid"),
-    current_gross_eur: int = Form(0),
-    min_target_gross_eur: int = Form(0),
-    three_year_goal_eur: int = Form(0),
+    current_gross_eur: str = Form(""),
+    min_target_gross_eur: str = Form(""),
+    three_year_goal_eur: str = Form(""),
     w_encaje_tecnico: int = Form(20),
     w_codigo_agentes: int = Form(25),
     w_salario_vs_actual: int = Form(25),
@@ -938,6 +954,18 @@ def profile_save(
     db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
+    typed_salaries = {
+        "current_gross_eur": current_gross_eur,
+        "min_target_gross_eur": min_target_gross_eur,
+        "three_year_goal_eur": three_year_goal_eur,
+    }
+    salaries: dict[str, int] = {}
+    salary_errors: dict[str, str] = {}
+    for name, raw in typed_salaries.items():
+        try:
+            salaries[name] = _read_salary(raw)
+        except ValueError as exc:
+            salary_errors[name] = str(exc)
 
     def reject(prefs: Preferences, error: str, field: str = "", *, stale: bool = False) -> HTMLResponse:
         error += " No se ha guardado nada"
@@ -952,7 +980,7 @@ def profile_save(
             ctx |= sent
         else:
             ctx |= {**sent, "texts_digest": texts_digest}
-        ctx["error_field"] = field
+        ctx |= {"error_field": field, "typed_salaries": typed_salaries}
         return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
     with _profile_lock:
@@ -980,11 +1008,7 @@ def profile_save(
                         else "hybrid"
                     ),
                 ),
-                salary=SalaryConfig(
-                    current_gross_eur=max(0, current_gross_eur),
-                    min_target_gross_eur=max(0, min_target_gross_eur),
-                    three_year_goal_eur=max(0, three_year_goal_eur),
-                ),
+                salary=SalaryConfig(**salaries),
                 weights=weights,
                 technologies=TechnologiesConfig(
                     want_more=_split_csv_lines(want_more),
@@ -1025,6 +1049,9 @@ def profile_save(
             field = "target_roles"
             if not updated_prefs.target_roles:
                 raise ValueError("Escribe al menos un puesto que buscas.")
+            if salary_errors:
+                field, error = next(iter(salary_errors.items()))
+                raise ValueError(error)
             field = "cv_file"
             cv_upload = _read_profile_file(cv_file)
             if cv_upload is None and not cv_text.strip() and (pdir / "cv.pdf").exists():

@@ -62,19 +62,24 @@ def _replace_slash_phone(match: re.Match[str]) -> str:
 
 
 # Partes que unen el nombre, pero que solas no identifican a nadie
-_NAME_PARTICLES = frozenset(
-    "de del la las los y i e da das do dos di du van von der den ter ten el al bin ben san santa mac mc".split()
-)
+_NAME_PARTICLES = {  # fmt: skip
+    "de", "del", "la", "las", "los", "y", "i", "e", "da", "das", "do", "dos", "di", "du", "van", "von", "der",
+    "den", "ter", "ten", "el", "al", "bin", "ben", "san", "santa", "mac", "mc",
+}
 # shortcut: nombres que también son palabras corrientes, ampliar si una palabra normal desaparece del perfil
-_COMMON_WORD_NAMES = frozenset(
-    "alba amor angel angeles blanca blanco caballero cabello calvo campo campos carmen casas castillo clara concepcion "
-    "consuelo corona cortes costa crespo cruz cuesta delgado dolores domingo duque esperanza flores franco fuente "
-    "fuentes gallego gloria guerra guerrero heredia herrero hidalgo iglesias izquierdo leal leon llave lobo lozano luna "
-    "macho marina marques mercedes merino mesa montes moreno nieves olmo pardo pascual pastor paz pilar pinto prado "
-    "prieto reina rey reyes rico rios rivera rojo romero rosa rosario rubio salado salas santos seco serrano sierra "
-    "soler torres valle vega vela victoria young king white brown green black cook baker grant price page mark will "
-    "hunter summer hope grace faith wood hill stone long short best field banks bush rose".split()
-)
+_COMMON_WORD_NAMES = {  # fmt: skip
+    "alba", "amor", "angel", "angeles", "blanca", "blanco", "caballero", "cabello", "calvo", "campo", "campos",
+    "carmen", "casas", "castillo", "clara", "concepcion", "consuelo", "corona", "cortes", "costa", "crespo", "cruz",
+    "cuesta", "delgado", "dolores", "domingo", "duque", "esperanza", "flores", "franco", "fuente", "fuentes",
+    "gallego", "gloria", "guerra", "guerrero", "heredia", "herrero", "hidalgo", "iglesias", "izquierdo", "leal",
+    "leon", "llave", "lobo", "lozano", "luna", "macho", "marina", "marques", "mercedes", "merino", "mesa", "montes",
+    "moreno", "nieves", "olmo", "pardo", "pascual", "pastor", "paz", "pilar", "pinto", "prado", "prieto", "reina",
+    "rey", "reyes", "rico", "rios", "rivera", "rojo", "romero", "rosa", "rosario", "rubio", "salado", "salas",
+    "santos", "seco", "serrano", "sierra", "soler", "torres", "valle", "vega", "vela", "victoria", "young", "king",
+    "white", "brown", "green", "black", "cook", "baker", "grant", "price", "page", "mark", "will", "hunter",
+    "summer", "hope", "grace", "faith", "wood", "hill", "stone", "long", "short", "best", "field", "banks", "bush",
+    "rose",
+}
 _NAME_SEPARATOR = r"[\s,'’_-]+"
 _GITHUB_URL = r"(?:https?://)?(?:www\.)?github\.com/\S+"
 

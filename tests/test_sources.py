@@ -416,6 +416,12 @@ def test_parse_salary_handles_european_and_us_formats() -> None:
     assert parse_salary("45,000.75 USD") == 45001
     assert parse_salary("45,5") == 46
     assert parse_salary("1.200.000") == 1200000
+    assert parse_salary("25 000 - 30 000 €") == 25000
+    assert parse_salary("25\u00a0000") == 25000
+    assert parse_salary("25k") == parse_salary("25 K €") == 25000
+    assert parse_salary("$45.5k") == 45500
+    assert parse_salary("30 2024") == 30
+    assert parse_salary("25 km") == 25
     assert parse_salary("0") is None
     assert parse_salary("sin especificar") is None
 

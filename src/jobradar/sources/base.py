@@ -120,10 +120,10 @@ def parse_salary(value: Any) -> int | None:
         raw = value.strip()
         if not raw:
             return None
-        match = re.search(r"\d[\d.,]*", raw)
+        match = re.search(r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d[\d.,]*)(\s?k\b)?", raw, flags=re.IGNORECASE)
         if not match:
             return None
-        token = match.group(0).strip(".,")
+        token = re.sub(r"\s", "", match.group(1)).strip(".,")
         if not token:
             return None
         if _EU_THOUSANDS_RE.match(token):
@@ -135,7 +135,7 @@ def parse_salary(value: Any) -> int | None:
         else:
             normalized = token.replace(",", "")
         try:
-            num = float(normalized)
+            num = float(normalized) * (1000 if match.group(2) else 1)
         except ValueError:
             return None
         if not math.isfinite(num) or num <= 0:

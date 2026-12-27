@@ -12,7 +12,8 @@
 {% endmacro %}
 {% macro money(name, label, value) %}
 <label class="field"><span>{{ label }}</span>
-  <input id="{{ name }}" type="number" min="0" name="{{ name }}" value="{{ value or '' }}" class="input" />
+  <input id="{{ name }}" type="text" inputmode="numeric" name="{{ name }}" value="{{ typed_salaries[name] if typed_salaries else value or '' }}" {{ described(name) }} class="input" />
+  {{ problem(name) }}
 </label>
 {% endmacro %}
 
