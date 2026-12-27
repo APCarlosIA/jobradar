@@ -834,6 +834,7 @@ def test_scoring_without_a_connected_ai_does_not_spend_attempts(client, profile_
     [
         ("25.000", 25000), ("25,000", 25000), ("25 000", 25000), ("25\u00a0000 €", 25000), ("25.000 €", 25000),
         ("25.000,50 euros", 25000), ("25k", 25000), ("25,5 K€", 25500), ("25000", 25000), ("1.250.000", 1250000),
+        ("25 000,50", 25000), ("25,000.50", 25000), ("25000,50", 25000), ("25.5k", 25500), ("25keur", 25000), ("25,5 keuros", 25500),
         ("", 0), ("  ", 0), ("0", 0), ("0 €", 0),
     ],
 )  # fmt: skip
@@ -848,7 +849,7 @@ def test_salary_is_understood_as_people_write_it(client, typed, saved) -> None:
     assert load_preferences().salary.min_target_gross_eur == saved
 
 
-@pytest.mark.parametrize("typed", ["a convenir", "-5", "25.00.0", "25 30", "20.000-25.000", "25.000 000", "25k al mes", "9" * 400])
+@pytest.mark.parametrize("typed", ["a convenir", "-5", "25.00.0", "25 30", "20.000-25.000", "25.000 000", "25k al mes", "9" * 400, "25.000.50", "25,000,5", "25,5", "25.50 €", "25.000k", "25000k"])
 @pytest.mark.parametrize("field", ["current_gross_eur", "min_target_gross_eur", "three_year_goal_eur"])
 def test_text_that_is_not_a_salary_is_rejected_beside_its_field(client, profile_dir, field, typed) -> None:
     reply = client.post("/profile", data={**PROFILE, field: typed})

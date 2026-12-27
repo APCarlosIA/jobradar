@@ -909,8 +909,11 @@ def profile_view(request: Request, msg: str = "") -> HTMLResponse:
 
 
 # Más estricto que `parse_salary`, que en una oferta se queda con la primera cifra que encuentre
+# y rechaza lo ambiguo: «25,5» sin k o «25.000.50», donde el mismo signo separa miles y decimales
 _SALARY_RE = re.compile(
-    r"(?:\d{1,8}|\d{1,3}([., \u00a0\u202f])\d{3}(?:\1\d{3})?)(?:[.,]\d{1,2})?\s?k?\s?(?:€|eur|euros?)?", re.IGNORECASE
+    r"(?:\d{1,3}|\d{4,8}(?:[.,]\d{1,2})?|\d{1,3}(?:[.,]\d{1,2})?\s?k"
+    r"|\d{1,3}([., \u00a0\u202f])\d{3}(?:\1\d{3})?(?:(?!\1)[.,]\d{1,2})?)\s?(?:€|eur|euros?)?",
+    re.IGNORECASE,
 )
 
 

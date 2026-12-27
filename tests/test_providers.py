@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import pytest
 
 from jobradar.config import get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
-from jobradar.models import Job
+from jobradar.models import Job, LlmUsage
 from jobradar.profile.builder import ProfileSummary
 from jobradar.profile.preferences import Preferences
 from jobradar.scoring.providers import configured_providers, get_provider, is_default_configured
@@ -505,9 +506,39 @@ def test_groq_scores_in_small_batches_within_free_plan_limit() -> None:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=sample))])
 
     groq = GroqProvider(api_key="fake", client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
-    assert groq.batch_size == 5
+    assert groq.batch_size == 3
     assert groq.score_batch("p")[0].job_id == 7
     assert captured["max_tokens"] == 2048
+
+
+def test_groq_cut_reply_only_discards_the_offer_that_does_not_fit(tmp_path) -> None:
+    sub = dict.fromkeys(["encaje_tecnico", "codigo_agentes", "salario_vs_actual", "remoto_flexibilidad", "crecimiento_producto"], 80)
+
+    def create(*, messages, **_):
+        ids = [int(i) for i in re.findall(r'"job_id": (\d+)', messages[-1]["content"])]
+        items = [
+            {"job_id": i, "score_total": 80, "subpuntuaciones": sub, "veredicto": "aplicar", "comparacion_actual": "Mejor."} for i in ids
+        ]
+        text, reason = (json.dumps(items)[:40], "length") if 1 in ids else (json.dumps(items), "stop")
+        return SimpleNamespace(choices=[SimpleNamespace(finish_reason=reason, message=SimpleNamespace(content=text))])
+
+    groq = GroqProvider(api_key="fake", client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    db_url = f"sqlite:///{tmp_path / 'cut.db'}"
+    init_db(db_url)
+    with get_session_factory(db_url)() as db:
+        db.add_all(
+            Job(source="x", dedup_key=f"k{i}", title="Puesto", company=f"C{i}", description="d", scoring_status="pending_score")
+            for i in range(8)
+        )
+        db.commit()
+        assert score_pending_jobs(db, groq, ProfileSummary(profile_hash="h"), Preferences()) == 0
+        assert "cortada" in db.query(LlmUsage).one().last_error
+        for _ in range(5):
+            score_pending_jobs(db, groq, ProfileSummary(profile_hash="h"), Preferences(), max_batches=1)
+        states = {job.id: job.scoring_status for job in db.query(Job)}
+        assert states == {1: "pending_score", **dict.fromkeys(range(2, 9), "scored")}
+        score_pending_jobs(db, groq, ProfileSummary(profile_hash="h"), Preferences(), max_batches=1)
+        assert db.get(Job, 1).scoring_status == "score_failed"
 
 
 def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:

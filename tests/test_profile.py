@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import unicodedata
 
 import pytest
@@ -187,6 +188,36 @@ def test_sanitizer_hides_each_part_of_the_name(name: str, text: str, expected: s
         "Carretera de Burgos km 12",
         "Urbanización El Pinar 22",
         "RONDA DE TOLEDO 15",
+        "Av. Diagonal 100",
+        "av. de la constitución, 7",
+        "Av Diagonal 100",
+        "Avgda. Meridiana 4",
+        "Avinguda Meridiana 4",
+        "Pza. Mayor 2",
+        "Pl. Catalunya 1",
+        "Pº de la Castellana 100",
+        "Gran Vía 12",
+        "gran via, 12, 3º B",
+        "Gran Vía de les Corts Catalanes 585",
+        "Rambla Catalunya 8",
+        "La Rambla, 45",
+        "Las Ramblas 45",
+        "Glorieta de Bilbao 3",
+        "Pasaje San Pedro 6",
+        "Via Laietana 3",
+        "AV DIAGONAL 100",
+        "C/. Mayor 5",
+        "Cl. Mayor 5",
+        "Pº. Castellana 100",
+        "Pso. Castellana 100",
+        "Pg. de Gràcia 12",
+        "Travesia del Pez 3",
+        "Carrer Major 12 de Martorell",
+        "Ronda Sant Pau 8 de Abrera",
+        "Carrer Aribau 120. 2019-2021 Acme",
+        "Carrer Major 3 locales 2",
+        "Av. Diagonal 12 de Martorell",
+        "Gran Vía 12. 2019-2021 Acme",
     ],
 )
 @pytest.mark.parametrize("form", ["NFC", "NFD"])
@@ -213,6 +244,30 @@ def test_sanitizer_hides_address_lines(line: str, form: str) -> None:
         "HTTP 200/201/404, bandas 900/1800/2100",
         "Facturé 12.345.678 y ahorré 1.234.567 a la empresa",
         "Versión 10.20.30",
+        "Encargada en Gran Vía, 12 empleados",
+        "Tienda de Gran Vía 2024",
+        "Obras en La Rambla con 14 locales",
+        "Técnico AV con 5 años",
+        "Conexión vía API 3",
+        "Soporte Vía Zendesk 24/7",
+        "Ventas online Vía Shopify 30 pedidos",
+        "Zara Gran Vía 03/2019 - 05/2021",
+        "Zara Rambla Catalunya 03/2019 - 05/2021",
+        "Zara Gran Vía, 09-2019 a 10-2021",
+        "Primark Gran Vía 15 de octubre de 2015",
+        "Vendedora en Av. América 2019-2021",
+        "Encargada en Av. Diagonal, 12 empleados",
+        "Administración de AVD y Windows 11",
+        "Android AVD 30",
+        "Experto en AV. 5 años de experiencia",
+        "Técnico AV. Instalé 12 equipos",
+        "Hotel Gran Vía 4 estrellas",
+        "Presupuesto de 650.000.000 euros",
+        "700.000.000 de registros",
+        "Equipo de +10\n\n2019-2024 Acme",
+        "Ventas de 612.345.678 €",
+        "Java 8 11 17 21 25",
+        "C++11 y C++14",
     ],
 )
 def test_sanitizer_keeps_ordinary_lines(line: str) -> None:
@@ -231,3 +286,34 @@ def test_sanitizer_hides_phones_with_slashes(text: str) -> None:
 @pytest.mark.parametrize("text", ["12.345.678-Z", "12.345.678Z", "12.345.678 Z", "12.345.678z", "X-1.234.567-L", "1.234.567-L"])
 def test_sanitizer_hides_dni_with_dots(text: str) -> None:
     assert sanitize_profile_text(f"DNI {text}, vigente") == "DNI [ID_OCULTO], vigente"
+
+
+@pytest.mark.parametrize(
+    "phone",
+    ["+34 612 345 678", "0034 612 345 678", "(+34) 612 345 678", "+34 612 34 56 78", "+34 91 234 56 78", "612 345 678", "612.345.678", "612–345–678", "612  345  678", "00 34 612 345 678", "(0034) 612 345 678",
+     "91 234 56 78", "612345678", "+33 6 12 34 56 78", "+1 (415) 555-2671", "+44 (0)20 7946 0958"],
+)  # fmt: skip
+@pytest.mark.parametrize("after", ["\n28013 Madrid", "\r\n28013 Madrid", " 28013 Madrid", "\n2019 - 2024 Acme", "\nMadrid", " | Madrid"])
+def test_sanitizer_hides_the_phone_whatever_follows(phone: str, after: str) -> None:
+    out = sanitize_profile_text(f"Ana\n{phone}{after}")
+    assert out == f"Ana\n[TELEFONO_OCULTO]{after}"
+
+
+@pytest.mark.parametrize("text", ["2020-2024 612 345 678 28013", "28013\n+34 612 345 678\n+34 699 111 222", "+34 612 345\n678\n28013 Madrid"])
+def test_sanitizer_hides_phones_among_other_numbers(text: str) -> None:
+    out = sanitize_profile_text(text)
+    assert "[TELEFONO_OCULTO]" in out
+    assert not {"612", "345", "678", "699", "111", "222"} & set(out.split())
+
+
+@pytest.mark.parametrize("phone", ["612 34\n56 78", "(91) 234\n56 78", "(912) 345\n678", "91 234\n5678", "612 34 56\n78", "0034 612\n345 678", "+34 91 234\n56 78", "+34 91 234 56\n78"])
+@pytest.mark.parametrize("after", ["", " 28013 Madrid", " 2019 2024"])
+def test_sanitizer_hides_whole_phones_split_by_a_pdf(phone: str, after: str) -> None:
+    out = sanitize_profile_text(f"Tel. {phone}{after}")
+    assert out.startswith("Tel. [TELEFONO_OCULTO]")
+    assert not re.search(r"\d", out.replace("28013", "").replace("2019", "").replace("2024", ""))
+
+
+def test_sanitizer_leaves_what_follows_a_spanish_phone() -> None:
+    assert sanitize_profile_text("+34 612 345 678 3 años") == "[TELEFONO_OCULTO] 3 años"
+    assert sanitize_profile_text("75 612 34 56 78") == "75 [TELEFONO_OCULTO]"

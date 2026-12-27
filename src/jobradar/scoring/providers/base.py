@@ -23,6 +23,10 @@ class InvalidReplyError(ProviderError):
     """El modelo respondió, pero su texto no sirve: otro lote puede salir bien."""
 
 
+class CutReplyError(InvalidReplyError):
+    """La respuesta no cupo en el límite de tokens y llegó a medias."""
+
+
 class QuotaExhaustedError(ProviderError):
     """Error específico cuando la cuota del proveedor se ha agotado."""
 
@@ -134,6 +138,7 @@ class LLMProvider(ABC):
     last_usage: tuple[int, int] = (0, 0)
     batch_size: int = 25
     is_local: bool = False
+    retries_alone: bool = False  # reintenta de una en una las ofertas cuyo lote falló
 
     @abstractmethod
     def score_batch(self, prompt: str) -> list[JobScoreOutput]:
