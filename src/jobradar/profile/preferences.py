@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,9 @@ import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from jobradar.config import get_settings
+
+# «Ingeniero/a», «Enfermeros/as», «Programador(a)», «Diseñador/ora»
+GENDER_MARK_RE = re.compile(r"(?<=[^\W\d_]{3})[/(]-?(?:o/a|a/o|as?|os?|es|ora)\b\)?", re.IGNORECASE)
 
 
 class SalaryConfig(BaseModel):

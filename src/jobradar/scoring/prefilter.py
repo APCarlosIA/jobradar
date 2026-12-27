@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobradar.models import Job
-from jobradar.profile.preferences import Preferences
+from jobradar.profile.preferences import GENDER_MARK_RE, Preferences
 
 TITLE_DOMAIN_RE = re.compile(
     r"\b(?:"
@@ -204,6 +204,140 @@ def _strip_accents(value: str) -> str:
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
+_PHRASES = (
+    (re.compile(r"\b(back|front)[\s-]+end\b"), r"\1end"),
+    (re.compile(r"\bfull[\s-]+stack\b"), "fullstack"),
+    (re.compile(r"\be[\s-]commerce\b"), "ecommerce"),
+    (re.compile(r"\bsite reliability\b"), "sre"),
+    (re.compile(r"\b(?:inteligencia artificial|artificial intelligence)\b"), "ai"),
+    (re.compile(r"\breal estate\b"), "inmobiliario"),
+)
+_WORD_RE = re.compile(r"[\w+#.]+")
+
+
+def _stem(word: str) -> str:
+    """Quita plural y género (`enfermeras` -> `enfermer`); las siglas y palabras cortas no se tocan."""
+    if len(word) < 4:
+        return word
+    word = re.sub(r"(?<=[rlnd])es$|(?<!s)s$", "", word)
+    return re.sub(r"[ao]$", "", word) if len(word) > 3 else word
+
+
+# Equivalencias ES/EN de palabras frecuentes en títulos; lo que no está se compara tal cual
+_CANONICAL = {
+    _stem(word): canonical
+    for canonical, words in {
+        "engineer": "engineer ingeniero developer dev desarrollador programador programmer",
+        "designer": "disenador",
+        "graphic": "grafico",
+        "nurse": "nurse enfermero",
+        "manager": "gerente jefe gestor",
+        "project": "proyecto",
+        "analyst": "analista",
+        "scientist": "cientifico",
+        "administrator": "administrador",
+        "consultant": "consultor",
+        "architect": "arquitecto",
+        "accountant": "contable",
+        "lawyer": "abogado",
+        "teacher": "profesor",
+        "agent": "agente",
+        "technician": "tecnico",
+        "sales": "sales ventas",
+        "marketing": "mercadotecnia",
+        "support": "soporte",
+        "quality": "calidad",
+        "security": "seguridad",
+        "system": "sistemas",
+        "network": "redes",
+        "mobile": "movil",
+        "automation": "automatizacion",
+        "ai": "ia",
+        "senior": "sr",
+        "junior": "jr",
+    }.items()
+    for word in words.split()
+}
+_STOPWORDS = frozenset("de del la el los las y e o a en para con of the and or in for with".split())
+_SENIORITY = frozenset("senior junior mid ssr semisenior lead".split())
+
+
+def _canonical(raw: str) -> str:
+    word = raw.rstrip(".")
+    word = re.sub(r"(?<=\w)\.?js$", "", word)
+    stem = _stem(word)
+    return _CANONICAL.get(stem, stem)
+
+
+def _normalize_title(text: str) -> str:
+    """Minúsculas, sin tildes ni marcas de género; conserva la puntuación para las reglas de exclusión."""
+    clean = GENDER_MARK_RE.sub("", _strip_accents(text or "").lower())
+    for pattern, replacement in _PHRASES:
+        clean = pattern.sub(replacement, clean)
+    return clean
+
+
+def _words(text: str) -> list[str]:
+    found = (_canonical(raw) for raw in _WORD_RE.findall(text) if any(ch.isalnum() for ch in raw))
+    return [word for word in found if word not in _STOPWORDS]
+
+
+def _role_variants(role: str) -> list[tuple[list[str], set[str]]]:
+    """`(palabras, palabras distintivas)` de cada alternativa separada por barras."""
+    variants = []
+    for part in _normalize_title(role).split("/"):
+        words = [w for w in _words(part) if w not in _SENIORITY] or _words(part)
+        generic = _SENIORITY | {"engineer"} | ({"software"} if "engineer" in words else set())
+        if words:
+            variants.append((words, set(words) - generic))
+    # «Senior/Lead Backend Engineer»: la parte genérica suelta casaría con cualquier título
+    return [v for v in variants if v[1]] or variants
+
+
+def _variant_matches(title_words: list[str], words: list[str], distinctive: set[str]) -> bool:
+    if distinctive:
+        return distinctive <= set(title_words)
+    size = len(words)
+    windows = (title_words[i : i + size] for i in range(len(title_words) - size + 1))
+    return any(window in (words, words[::-1]) for window in windows)
+
+
+def matches_target_role(title: str, roles: list[str]) -> bool:
+    """True si el título contiene las palabras distintivas de algún puesto (en español o inglés)."""
+    title_words = _words(_normalize_title(title))
+    return any(_variant_matches(title_words, *variant) for role in roles for variant in _role_variants(role))
+
+
+def targets_ai(roles: list[str]) -> bool:
+    """Las reglas de IA solo se activan si la persona pide un puesto claramente de IA."""
+    return any(TITLE_EXPLICIT_STRONG_RE.search(role) for role in roles)
+
+
+def _title_exclusion(title: str, roles: list[str]) -> str | None:
+    """Aplica las exclusiones de título sin contar las palabras propias de los puestos pedidos que casan."""
+    normalized = _normalize_title(title)
+    title_words = _words(normalized)
+    own_words: set[str] = set()
+    asks_full_role = False
+    for role in roles:
+        for words, distinctive in _role_variants(role):
+            if not _variant_matches(title_words, words, distinctive):
+                continue
+            own_words |= (distinctive - {"manager"}) or (set(words) - {"engineer", "software"})
+            asks_full_role |= not targets_ai([role]) and set(words) <= set(title_words)
+    # Las palabras de IA no se ocultan: `principal ml` y similares deben seguir excluyendo
+    own_words = {w for w in own_words if not TITLE_EXPLICIT_STRONG_RE.search(w)}
+    # Un marcador y no un hueco: sin él, «Senior Product Manager» quedaría en «senior manager»
+    checked = _WORD_RE.sub(lambda m: "x" if _canonical(m[0]) in own_words else m[0], normalized) if own_words else title
+
+    if EXCLUDED_TITLE_RE.search(checked):
+        return f"Rol o seniority fuera de objetivo en título: {title}"
+    is_explicit_ai_tech = bool(TITLE_EXPLICIT_STRONG_RE.search(title) and GENERIC_TECH_ROLE_RE.search(title))
+    if not is_explicit_ai_tech and not asks_full_role and EXCLUDED_DEPT_TITLE_RE.search(checked):
+        return f"Rol o departamento fuera de objetivo en título: {title}"
+    return None
+
+
 def _is_pan_eu_remote(loc_lower: str, title_lower: str) -> bool:
     if EU_LOC_RE.search(loc_lower):
         return True
@@ -364,17 +498,17 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
     if not loc_ok:
         return False, loc_reason
 
-    if not _has_relevant_keywords(job):
-        return False, "Sin palabras clave de IA/MCP/Agentes/Azure/Power Platform/Copilot/n8n"
+    roles = [role for role in prefs.target_roles if _role_variants(role)]
+    if not roles:
+        return True, None
 
-    if EXCLUDED_TITLE_RE.search(title_clean):
-        return False, f"Rol o seniority fuera de objetivo en título: {job.title}"
+    ai_rules = targets_ai(roles)
+    if not matches_target_role(title_clean, roles) and not (ai_rules and _has_relevant_keywords(job)):
+        suffix = " ni con las palabras clave de IA" if ai_rules else ""
+        return False, f"No coincide con tus puestos objetivo{suffix}"
 
-    is_explicit_ai_tech = bool(TITLE_EXPLICIT_STRONG_RE.search(title_clean) and GENERIC_TECH_ROLE_RE.search(title_clean))
-    if not is_explicit_ai_tech and EXCLUDED_DEPT_TITLE_RE.search(title_clean):
-        return False, f"Rol o departamento fuera de objetivo en título: {job.title}"
-
-    return True, None
+    exclusion = _title_exclusion(title_clean, roles)
+    return (False, exclusion) if exclusion else (True, None)
 
 
 def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = False) -> tuple[int, int]:
@@ -419,6 +553,7 @@ def compute_prefilter_prefs_hash(prefs: Preferences) -> str:
     import json
 
     payload = {
+        "target_roles": sorted(prefs.target_roles),
         "locations": prefs.locations.model_dump(),
         "blacklist_companies": sorted(prefs.blacklist_companies),
         "dealbreakers": sorted(prefs.dealbreakers),
