@@ -6,9 +6,36 @@ import re
 import unicodedata
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-PHONE_RE = re.compile(
-    r"(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?)?\d{2,4}(?:[\s.-]?\d{2,4}){1,4}(?!\w)"
+_SAME_LINE = r"[^\S\r\n\v\f\x85\u2028\u2029]"  # espacios, sin saltos de línea
+
+
+def _spanish_phone(space: str, gap: str) -> re.Pattern[str]:
+    """Teléfono español con sus nueve cifras justas, para no arrastrar el código postal o el año de al lado."""
+    sep = rf"(?:{space}|[.\-‑–]){gap}"
+    return re.compile(
+        rf"(?<![\w+])\(?(?:\+|00{sep})34\)?{sep}[6-9](?:{sep}\d){{8}}(?!\w)"
+        # 612 345 678, 612 34 56 78, 91 234 5678 y 91 234 56 78
+        rf"|(?<!\w)(?:34)?(?:[6-9]\d{{2}}{sep}\d{{3}}{sep}\d{{3}}|[6-9]\d{{2}}(?:{sep}\d{{2}}){{3}}"
+        rf"|[6-9]\d{sep}\d{{3}}{sep}\d{{2}}{sep}\d{{2}}(?!{sep}\d{{2}}(?!\d)))"
+        r"(?!\w|[ \t]?(?:€|\$|(?i:euros?|eur|usd|d[oó]lares|pesos)\b))"
+    )
+
+
+def _digit_groups(space: str) -> re.Pattern[str]:
+    sep = rf"(?:{space}|[.-])?"
+    return re.compile(rf"(?<!\w)(?:\+\d{{1,3}}{sep})?(?:\(\d{{2,4}}\){sep})?\d{{2,4}}(?:{sep}\d{{2,4}}){{1,4}}(?!\w)")
+
+
+# Prefijo, zona opcional entre paréntesis y hasta 15 cifras
+_FOREIGN_PHONE_RE = re.compile(
+    r"(?<![\w+])\(?\+(?!34)\d{1,3}\)?SEP(?:\(\d{1,4}\)SEP\d(?:SEP\d){4,10}|\d(?:SEP\d){7,11})(?!\w)".replace(
+        "SEP", rf"(?:{_SAME_LINE}|[.\-‑–]){{0,2}}"
+    )
 )
+# Lo reconocible va antes que las series de cifras, y cada línea antes que las partidas por un PDF:
+# al revés, el final de un teléfono se une al código postal de al lado y el principio queda a la vista.
+CLEAR_PHONES = [_spanish_phone(_SAME_LINE, "{0,2}"), _spanish_phone(r"\s", "?"), _FOREIGN_PHONE_RE]
+DIGIT_GROUPS = [_digit_groups(_SAME_LINE), _digit_groups(r"\s")]
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SEMVER_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
 YEAR_SEQUENCE_RE = re.compile(r"^(?:(?:19|20)\d{2}[\s./-]+){1,4}(?:19|20)\d{2}$")
@@ -20,18 +47,33 @@ DNI_NIE_RE = re.compile(
     re.IGNORECASE,
 )
 ADDRESS_LINE_RE = re.compile(
-    r"(?im)^.*?(?:\b(?:calle|avda\.?|avenida|plaza|paseo)\b|(?<![^\s:])c/\s*(?!c\+\+|c#)[a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,}).*?(?:\d{1,5}|\bs/n\b).*$"
+    r"(?im)^.*?(?:\b(?:calle|avda\.?|avenida|plaza|paseo)\b|(?<![^\s:])c/\.?\s*(?!c\+\+|c#)[a-zA-ZáéíóúñÁÉÍÓÚÑ]{2,}).*?(?:\d{1,5}|\bs/n\b).*$"
 )
 _PARTICLE = r"(?:(?:de|del|la|las|los|el|els|les|do|da|dos|das|i|y)[ \t]+|[dl]['’])"
 # Tipos de vía que también son palabras corrientes («Ronda de financiación 2024»): se exige la forma
 # tipo + nombre + número, y si el tipo es ambiguo, nombre con mayúscula. Un año no cuenta como número.
+# Tampoco una fecha («03/2019», «15 de octubre») ni una cantidad («12 empleados»).
+_NOT_A_NUMBER = (
+    r"(?![\w€%]|[ \t]*(?i:€|%|M€|mill)|[ \t]?[/.–-][ \t]?(?:19|20)\d{2}\b|[ \t]+(?i:de[ \t]+(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)"
+    r"|años|meses|semanas|días|horas|temporadas|turnos|personas|emplead|trabajador|vendedor|client|usuarios|equipos|estrellas|tiendas"
+    r"|locales|proyectos|pedidos|paquetes|servicios))"
+)
 ADDRESS_SHAPE_RE = re.compile(
     r"(?m)^.*?(?<!\w)(?:"
-    r"(?i:carrer|passeig|plaça|r[uú]a)[ \t]+"
-    rf"|(?i:camino|camí|ronda|travesía|travessera|carretera|ctra\.?|urbanización|urb\.?)[ \t]+(?i:{_PARTICLE})*(?=[^\W\d_a-zà-ÿ])"
+    r"(?i:carrer|passeig|plaça|r[uú]a|av\.(?=[ \t]+del?[ \t]))[ \t]+"
+    r"|(?:(?i:camino|camí|ronda|traves[ií]a|travessera|carretera|ctra\.?|urbanizaci[oó]n|urb\.?|pasaje|passatge|pje\.?|glorieta"
+    r"|alameda|avinguda|avgda\.?|avd\.|pza\.?|plza\.?|pl\.|cl\.|pso\.?|pg\.?|p\.?[º°]\.?|gran v[ií]a|ramblas?)"
+    # «AV» también es audiovisual y «vía», una preposición
+    r"|[Aa]v\.|Av|AV\.?(?=[ \t]+[^\W\d_a-zà-ÿ]{2})|(?i:v[ií]a)(?=[ \t]+(?i:augusta|laietana|layetana|complutense|carpetana|lusitana|j[uú]lia)))"
+    rf"[ \t]+(?i:{_PARTICLE})*(?=[^\W\d_a-zà-ÿ])"
     r")[^\W\d_][\w'’.·-]*(?:[ \t,]+[^\W\d_][\w'’.·-]*){0,5}?[ \t,]*"
     r"(?i:(?:n[º°.]|n[uú]m(?:ero|\.)?|km\.?)[ \t]*)?"
-    r"(?:(?i:s/n)\b|(?!(?:19|20)\d{2}\b)\d{1,4}(?:[ \t]?[A-JL-Za-jl-z](?<![Mm]))?(?![\w€%]|[ \t]*(?i:€|%|M€|mill))).*$"
+    rf"(?:(?i:s/n)\b|(?!(?:19|20)\d{{2}}\b)\d{{1,4}}(?:[ \t]?[A-JL-Za-jl-z](?<![Mm]))?{_NOT_A_NUMBER}).*$"
+)
+# Vías que se escriben sin más nombre: «Gran Vía 12», «La Rambla, 45»
+NAMELESS_STREET_RE = re.compile(
+    r"(?m)^.*?(?<!\w)(?i:gran v[ií]a|ramblas?)[ \t,]+(?i:(?:n[º°.]|n[uú]m(?:ero|\.)?)[ \t]*)?"
+    rf"(?!(?:19|20)\d{{2}}\b)\d{{1,4}}{_NOT_A_NUMBER}.*$"
 )
 # Solo si hay una barra: 9 cifras desde 6-9, o prefijo internacional o 0. No empieza en una fecha.
 SLASH_PHONE_RE = re.compile(
@@ -141,7 +183,11 @@ def sanitize_profile_text(
 
     cleaned = ADDRESS_LINE_RE.sub(_replace_address, cleaned)
     cleaned = ADDRESS_SHAPE_RE.sub(_replace_address, cleaned)
-    cleaned = PHONE_RE.sub(_replace_phone, cleaned)
+    cleaned = NAMELESS_STREET_RE.sub(_replace_address, cleaned)
+    for pattern in CLEAR_PHONES:
+        cleaned = pattern.sub("[TELEFONO_OCULTO]", cleaned)
+    for pattern in DIGIT_GROUPS:
+        cleaned = pattern.sub(_replace_phone, cleaned)
     cleaned = SLASH_PHONE_RE.sub(_replace_slash_phone, cleaned)
 
     cleaned = _redact_name(cleaned, unicodedata.normalize("NFC", candidate_name))
