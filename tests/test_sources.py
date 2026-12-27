@@ -503,7 +503,7 @@ def test_rate_limiter_is_thread_safe() -> None:
 
 
 def test_ats_fetch_runs_in_parallel_and_isolates_errors(tmp_path, monkeypatch) -> None:
-    import time
+    import threading
     import httpx
     import yaml
 
@@ -527,9 +527,11 @@ def test_ats_fetch_runs_in_parallel_and_isolates_errors(tmp_path, monkeypatch) -
 
     ats = ATSSource(config_dir=cfg_dir)
 
-    def _slow_job(provider_name: str):
+    all_fetching = threading.Barrier(6)  # solo se abre si las seis empresas coinciden
+
+    def _waiting_job(provider_name: str):
         def _inner(slug: str, company: str, client=None):
-            time.sleep(0.12)
+            all_fetching.wait(timeout=10)
             if slug == "boom":
                 raise httpx.ConnectError("down")
             return [
@@ -543,37 +545,35 @@ def test_ats_fetch_runs_in_parallel_and_isolates_errors(tmp_path, monkeypatch) -
 
         return _inner
 
-    monkeypatch.setattr(ats, "_fetch_greenhouse", _slow_job("greenhouse"))
-    monkeypatch.setattr(ats, "_fetch_lever", _slow_job("lever"))
-    monkeypatch.setattr(ats, "_fetch_ashby", _slow_job("ashby"))
-    monkeypatch.setattr(ats, "_fetch_smartrecruiters", _slow_job("smartrecruiters"))
-    monkeypatch.setattr(ats, "_fetch_recruitee", _slow_job("recruitee"))
-    monkeypatch.setattr(ats, "_fetch_workable", _slow_job("workable"))
+    monkeypatch.setattr(ats, "_fetch_greenhouse", _waiting_job("greenhouse"))
+    monkeypatch.setattr(ats, "_fetch_lever", _waiting_job("lever"))
+    monkeypatch.setattr(ats, "_fetch_ashby", _waiting_job("ashby"))
+    monkeypatch.setattr(ats, "_fetch_smartrecruiters", _waiting_job("smartrecruiters"))
+    monkeypatch.setattr(ats, "_fetch_recruitee", _waiting_job("recruitee"))
+    monkeypatch.setattr(ats, "_fetch_workable", _waiting_job("workable"))
 
-    t0 = time.monotonic()
     jobs = ats.fetch()
-    elapsed = time.monotonic() - t0
 
     assert len(jobs) == 5
     assert len(ats.last_errors) == 1
     assert "workable:boom" in ats.last_errors[0]
-    # En paralelo (6 workers) ~0.12-0.25s; secuencial serían >= 0.72s
-    assert elapsed < 0.55
 
 
 def test_run_ingestion_fetches_sources_in_parallel_and_reports_progress(tmp_path) -> None:
-    import time
+    import threading
     from jobradar.db import get_engine, get_session_factory, init_db
     from jobradar.ingestion.pipeline import run_ingestion
     from jobradar.sources.base import JobSource
 
-    class _SlowSource(JobSource):
+    all_fetching = threading.Barrier(6)  # solo se abre si las seis fuentes coinciden
+
+    class _WaitingSource(JobSource):
         def __init__(self, name: str, should_fail: bool = False) -> None:
             self.name = name
             self.should_fail = should_fail
 
         def fetch(self) -> list[RawJob]:
-            time.sleep(0.12)
+            all_fetching.wait(timeout=10)
             if self.should_fail:
                 raise RuntimeError("boom source")
             return [
@@ -590,17 +590,15 @@ def test_run_ingestion_fetches_sources_in_parallel_and_reports_progress(tmp_path
     init_db(db_url)
     factory = get_session_factory(db_url)
 
-    sources = [_SlowSource(f"s{i}", should_fail=(i == 5)) for i in range(6)]
+    sources = [_WaitingSource(f"s{i}", should_fail=(i == 5)) for i in range(6)]
     progress_events: list[tuple[int, int, str]] = []
 
-    t0 = time.monotonic()
     with factory() as db:
         runs = run_ingestion(
             db,
             sources=sources,
             on_progress=lambda done, total, name: progress_events.append((done, total, name)),
         )
-    elapsed = time.monotonic() - t0
 
     assert len(runs) == 6
     assert sum(1 for r in runs if r.status == "ok") == 5
@@ -609,7 +607,6 @@ def test_run_ingestion_fetches_sources_in_parallel_and_reports_progress(tmp_path
     assert len(progress_events) == 6
     assert progress_events[-1][0] == 6
     assert progress_events[-1][1] == 6
-    assert elapsed < 0.55
     get_engine(db_url).dispose()
 
 
