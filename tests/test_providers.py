@@ -453,9 +453,30 @@ def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:
     provider.check_connection()
 
 
-def test_agy_failure_without_stderr_says_what_to_do(monkeypatch) -> None:
-    out = SimpleNamespace(returncode=1, stdout="PROMPT-PRIVADO", stderr="")
+def test_agy_failure_shows_only_the_code_and_what_to_do(monkeypatch) -> None:
+    out = SimpleNamespace(returncode=7, stdout="PROMPT-PRIVADO", stderr="fallo con PROMPT-PRIVADO")
     monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: out)
-    with pytest.raises(ProviderError, match="terminal") as info:
+    with pytest.raises(ProviderError, match="código 7.*terminal") as info:
         AgyCliProvider(agy_bin="agy").generate_text("p")
-    assert "PROMPT-PRIVADO" not in str(info.value)
+    assert "PRIVADO" not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Resets at 2026-12-20 04:00 UTC.", "2026-12-20 04:00 UTC"),
+        ("Resets at 2026-12-20T04:00:00Z", "2026-12-20T04:00:00Z"),
+        ("Resets at 3pm", "3pm"),
+        ("Try again in 2h 15m", "2h 15m"),
+        ("Try again in 45 minutes", "45 minutes"),
+        ("Try again in 3h Persona Ficticia", "3h"),
+        ("Try again in Persona Ficticia", None),
+        ("Resets at calle Mayor 3", None),
+    ],
+)
+def test_agy_reset_info_is_only_a_time_or_duration(monkeypatch, text, expected) -> None:
+    out = SimpleNamespace(returncode=1, stdout="", stderr=f"Quota exhausted. {text}")
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: out)
+    with pytest.raises(QuotaExhaustedError) as info:
+        AgyCliProvider(agy_bin="agy").generate_text("p")
+    assert info.value.reset_info == expected

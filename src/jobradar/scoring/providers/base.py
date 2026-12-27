@@ -19,6 +19,10 @@ class ProviderError(RuntimeError):
     """Error general de un proveedor LLM."""
 
 
+class InvalidReplyError(ProviderError):
+    """El modelo respondió, pero su texto no sirve: otro lote puede salir bien."""
+
+
 class QuotaExhaustedError(ProviderError):
     """Error específico cuando la cuota del proveedor se ha agotado."""
 
@@ -46,19 +50,19 @@ def parse_json_list(raw_text: str) -> list:
         cleaned = fence_match.group(1)
     try:
         data = json.loads(cleaned)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # ValueError: también números de miles de cifras
         arr_match = re.search(r"\[.*\]", cleaned, flags=re.DOTALL)
         try:
             data = json.loads(arr_match.group(0) if arr_match else cleaned)
-        except json.JSONDecodeError as exc:
-            raise ProviderError(f"Respuesta JSON inválida del proveedor LLM: {exc}") from None
+        except (ValueError, RecursionError) as exc:
+            raise InvalidReplyError(f"Respuesta JSON inválida del proveedor LLM: {exc}") from None
 
     if isinstance(data, dict):
         # {"results": [...]} o, si solo se pidió un elemento, el propio elemento suelto
         lists = (v for v in data.values() if isinstance(v, list) and v and all(isinstance(i, dict) for i in v))
         data = next(lists, [data])
     if not isinstance(data, list):
-        raise ProviderError("Respuesta JSON inválida del proveedor LLM: se esperaba un array JSON.")
+        raise InvalidReplyError("Respuesta JSON inválida del proveedor LLM: se esperaba un array JSON.")
     return data
 
 
@@ -75,7 +79,7 @@ def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
             logger.warning("Elemento %s del lote LLM descartado por esquema inválido: %s", idx, errors[-1])
 
     if data and not valid:
-        raise ProviderError(f"Respuesta JSON inválida del proveedor LLM: {errors[0]}")
+        raise InvalidReplyError(f"Respuesta JSON inválida del proveedor LLM: {errors[0]}")
     return valid
 
 

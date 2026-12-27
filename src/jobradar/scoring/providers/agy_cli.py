@@ -10,8 +10,11 @@ from jobradar.models import JobScoreOutput
 from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
 
 QUOTA_PATTERNS = ("quota", "rate limit", "limit reached", "exhausted", "429", "cuota")
+# Solo una hora o una duración: el resto del texto de `agy` puede repetir el prompt
+_TIME = r"(?:\d{4}-\d{2}-\d{2}[ T])?\d{1,2}:\d{2}(?::\d{2})?\s?(?:[ap]m|UTC|GMT|Z)?\b|\d{4}-\d{2}-\d{2}\b|\d{1,2}\s?[ap]m\b"
+_SPAN = r"\d{1,5}\s?(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])"
 RESET_RE = re.compile(
-    r"(?:resets?\s+(?:at|in)\s+|try again in\s+)([^\n.;]+)",
+    rf"(?:resets?\s+(?:at|in)\s+|try again in\s+)({_TIME}|{_SPAN}(?:\s?{_SPAN})*\b)",
     flags=re.IGNORECASE,
 )
 
@@ -75,8 +78,9 @@ class AgyCliProvider(LLMProvider):
                     "Cuota de `agy` agotada. Deteniendo ejecución sin reintentos.",
                     reset_info=reset_info,
                 )
-            detail = (proc.stderr or "").strip()[:300] or "ejecútalo en un terminal para ver el motivo."
-            raise ProviderError(f"`agy` falló (código {proc.returncode}): {detail}")
+            raise ProviderError(
+                f"`agy` falló (código {proc.returncode}): ejecútalo en un terminal para ver el motivo."
+            )
 
         raw_out = (proc.stdout or "").strip()
         if not raw_out and any(p in (proc.stderr or "").lower() for p in QUOTA_PATTERNS):
@@ -87,7 +91,7 @@ class AgyCliProvider(LLMProvider):
                 for key in ("result", "response", "text", "output", "content"):
                     if key in envelope and isinstance(envelope[key], str):
                         return envelope[key]
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             pass
         return raw_out
 

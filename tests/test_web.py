@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -1026,3 +1027,29 @@ def test_dropdowns_offer_only_configured_providers(tmp_path, monkeypatch) -> Non
         get_settings.cache_clear()
         for page in (*pages, "/jobs/1?provider=desconocido"):
             assert _options(client.get(page).text) == [("", True), ("gemini", False), ("groq", False)]
+
+
+def test_invalid_punycode_host_does_not_break_the_pages(tmp_path, monkeypatch) -> None:
+    env = {"DEFAULT_LLM_PROVIDER": "compatible", "LLM_BASE_URL": "https://xn--a/v1", "LLM_MODEL": "m"}
+    with _ai_client(tmp_path, monkeypatch, **env) as client:
+        for page in ("/", "/jobs/1", "/gaps"):
+            assert client.get(page).status_code == 200, page
+        for url, data in _AI_POSTS:
+            reply = client.post(url, data=data)
+            assert reply.status_code == 200 and "LLM_BASE_URL" in reply.text, url
+
+
+@pytest.mark.parametrize("env", [{"DEFAULT_LLM_PROVIDER": "agy", "AGY_BIN": "sh"}, {"DEFAULT_LLM_PROVIDER": "gemini"}])
+def test_scheduled_digest_does_not_depend_on_the_ai(tmp_path, monkeypatch, env) -> None:
+    import jobradar.web.scheduler as sched_mod
+
+    sent: list[bool] = []
+    monkeypatch.setattr("jobradar.ingestion.pipeline.get_default_sources", list)
+    monkeypatch.setattr(sched_mod, "has_alert_channel_configured", lambda: True)
+    monkeypatch.setattr(sched_mod, "send_daily_digest", lambda _db: sent.append(True) or {"count": 0})
+    with _ai_client(tmp_path, monkeypatch, **env):
+        sched_mod.run_scheduled_refresh()
+        assert sent == [True]
+        monkeypatch.setattr(sched_mod, "has_alert_channel_configured", lambda: False)
+        sched_mod.run_scheduled_refresh()
+        assert sent == [True]

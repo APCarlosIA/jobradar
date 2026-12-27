@@ -54,9 +54,9 @@ def _run_scheduled_refresh_locked() -> None:
             summary = build_profile_summary()
             scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
             logger.info("Scoring programado completado: %s ofertas evaluadas", scored)
-            if has_alert_channel_configured():
-                digest = send_daily_digest(db)
-                logger.info("Digest programado: %s ofertas notificadas", digest["count"])
+        if has_alert_channel_configured():
+            digest = send_daily_digest(db)
+            logger.info("Digest programado: %s ofertas notificadas", digest["count"])
 
 
 def create_scheduler_if_enabled() -> BackgroundScheduler | None:

@@ -8,7 +8,13 @@ import secrets
 import httpx
 
 from jobradar.models import JobScoreOutput
-from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
+from jobradar.scoring.providers.base import (
+    InvalidReplyError,
+    LLMProvider,
+    ProviderError,
+    QuotaExhaustedError,
+    extract_json_array,
+)
 
 _FILLER = "El cielo está despejado y el río sigue su curso tranquilo entre los árboles. "
 _LOCAL_CHECK_CHARS = 30_000  # unos 8.000 tokens en español, como un lote real
@@ -29,17 +35,23 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _token_count(value: object) -> int:
+    """El contador es solo informativo: un valor absurdo cuenta como 0 y no invalida la respuesta."""
+    return value if isinstance(value, int) and 0 <= value < 10**9 else 0
+
+
 def _parse_base_url(base_url: str) -> httpx.URL:
     """Valida la URL con el mismo analizador que hará la petición; los errores no la repiten."""
     try:
         url = httpx.URL(base_url.strip().rstrip("/"))
-    except httpx.InvalidURL:
+        host = url.host  # se decodifica al leerlo: un punycode mal formado falla aquí
+    except (httpx.InvalidURL, ValueError):
         raise ProviderError("LLM_BASE_URL no es una dirección válida.") from None
-    if url.scheme not in {"http", "https"} or not url.host:
+    if url.scheme not in {"http", "https"} or not host:
         raise ProviderError("Falta LLM_BASE_URL o no es una dirección http(s) completa.")
-    if url.userinfo or url.query or url.fragment:
+    if url.userinfo or "?" in base_url or "#" in base_url:
         raise ProviderError("LLM_BASE_URL no puede llevar usuario, contraseña ni parámetros: usa LLM_API_KEY.")
-    if url.scheme == "http" and not _is_loopback(url.host):
+    if url.scheme == "http" and not _is_loopback(host):
         raise ProviderError("LLM_BASE_URL debe usar https: http solo se admite para modelos en este equipo.")
     return url
 
@@ -73,8 +85,8 @@ class OpenAICompatibleProvider(LLMProvider):
             try:
                 # En local sin variables del sistema: un proxy recibiría el perfil
                 self._client = httpx.Client(trust_env=not self.is_local)
-            except (ImportError, ValueError, httpx.InvalidURL):
-                raise ProviderError("El proxy configurado en el sistema no se puede usar.") from None
+            except (ImportError, OSError, ValueError, httpx.InvalidURL):
+                raise ProviderError("El proxy o los certificados configurados en el sistema no se pueden usar.") from None
         return self._client
 
     def _complete(self, prompt: str, system_instruction: str | None = None) -> str:
@@ -113,14 +125,15 @@ class OpenAICompatibleProvider(LLMProvider):
             text = choice["message"]["content"] or ""
             # Algunos modelos razonan en voz alta y a veces omiten la etiqueta de apertura
             text = text.rpartition("</think>")[2].strip()
+            text.encode()  # SQLite no puede guardar sustitutos Unicode sueltos
             usage = data.get("usage") or {}
-            self.last_usage = (int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0))
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            self.last_usage = (_token_count(usage.get("prompt_tokens")), _token_count(usage.get("completion_tokens")))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
             raise ProviderError("La IA respondió en un formato inesperado.") from None
         if choice.get("finish_reason") == "length":
-            raise ProviderError("La respuesta llegó cortada: amplía el contexto del modelo o usa otro.")
+            raise InvalidReplyError("La respuesta llegó cortada: amplía el contexto del modelo o usa otro.")
         if not text or text.startswith("<think>"):
-            raise ProviderError("La IA devolvió una respuesta vacía.")
+            raise InvalidReplyError("La IA devolvió una respuesta vacía.")
         return text
 
     def score_batch(self, prompt: str, *, system_instruction: str | None = None) -> list[JobScoreOutput]:

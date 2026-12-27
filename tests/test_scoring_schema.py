@@ -880,3 +880,24 @@ def test_a_batch_that_always_fails_does_not_block_the_rest(tmp_path) -> None:
         provider = _FailsOnFirstJob(is_local=True, batch_size=1)
         assert score_pending_jobs(db, provider, summary, Preferences()) == 0
         assert score_pending_jobs(db, provider, summary, Preferences()) == 3
+
+
+@pytest.mark.parametrize(
+    ("is_local", "invalid_reply", "scored"),
+    [(True, True, 3), (True, False, 0), (False, True, 0)],
+)
+def test_only_local_models_continue_and_only_after_an_invalid_reply(tmp_path, is_local, invalid_reply, scored) -> None:
+    from jobradar.scoring.providers.base import ProviderError, extract_json_array
+
+    class _FailsOnFirstJob(_EchoProvider):
+        def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+            if '"job_id": 1,' in prompt:
+                if invalid_reply:
+                    extract_json_array("esto no es JSON")
+                raise ProviderError("No se pudo conectar")
+            return super().score_batch(prompt)
+
+    with _db_with_pending(tmp_path, 4) as db:
+        provider = _FailsOnFirstJob(is_local=is_local, batch_size=1)
+        assert score_pending_jobs(db, provider, ProfileSummary(profile_hash="h"), Preferences()) == scored
+        assert db.get(Job, 1).score_attempts == 1

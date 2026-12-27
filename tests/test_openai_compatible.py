@@ -184,6 +184,9 @@ def test_loopback_is_decided_by_host(url, is_local) -> None:
         "https://usuario:secreta@api.example.com/v1",
         "https://api.example.com/v1?api_key=secreta",
         "https://api.example.com:puerto-secreta/v1",
+        "https://xn--a/v1",
+        "https://api.example.com/v1?",
+        "https://api.example.com/v1#",
     ],
 )
 def test_unsafe_or_invalid_base_urls_are_rejected(url) -> None:
@@ -202,6 +205,44 @@ def test_unusable_system_proxy_is_a_provider_error(monkeypatch) -> None:
     with pytest.raises(ProviderError) as info:
         OpenAICompatibleProvider(REMOTE, KEY, "m").generate_text("p")
     assert "secreta" not in str(info.value)
+
+
+def test_broken_system_certificates_are_a_provider_error(monkeypatch, tmp_path) -> None:
+    broken = tmp_path / "roto.pem"
+    broken.write_text("no es un certificado")
+    for path in (tmp_path / "no-existe.pem", broken):
+        monkeypatch.setenv("SSL_CERT_FILE", str(path))
+        with pytest.raises(ProviderError, match="certificados"):
+            OpenAICompatibleProvider(REMOTE, KEY, "m").generate_text("p")
+
+
+@pytest.mark.parametrize("tokens", ["Infinity", "NaN", "-5", "1" + "0" * 30, '"muchos"'])
+def test_absurd_token_counts_are_ignored(tokens) -> None:
+    body = '{"choices": [{"message": {"content": "Hola"}}], "usage": {"prompt_tokens": %s, "completion_tokens": 3}}'
+    provider = _provider(lambda _r: httpx.Response(200, text=body % tokens))
+    assert provider.generate_text("p") == "Hola"
+    assert provider.last_usage == (0, 3)
+
+
+_DEEP = "[" * 200_000 + "]" * 200_000
+
+
+@pytest.mark.parametrize("body", [_DEEP, '{"choices": [{"message": {"content": "\\ud800"}}]}'])
+def test_replies_that_python_cannot_handle_are_provider_errors(body) -> None:
+    with pytest.raises(ProviderError):
+        _provider(lambda _r: httpx.Response(200, text=body)).generate_text("p")
+
+
+@pytest.mark.parametrize("raw", [_DEEP, "[" + "1" * 5000 + "]", '[{"job_id": Infinity}]'])
+def test_scoring_content_that_python_cannot_handle_is_a_provider_error(raw) -> None:
+    with pytest.raises(ProviderError):
+        extract_json_array(raw)
+
+
+def test_absurd_estimated_salary_is_dropped_because_sqlite_cannot_store_it() -> None:
+    raw = json.dumps([_item() | {"salario_estimado_min": 30_000, "salario_estimado_max": 10**30}])
+    result = extract_json_array(raw)[0]
+    assert (result.salario_estimado_min, result.salario_estimado_max) == (30_000, None)
 
 
 @pytest.mark.parametrize("raw", ["<think>\nplan [1]\n</think>\n# Carta", "plan sin apertura</think># Carta"])

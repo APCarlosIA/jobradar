@@ -233,6 +233,12 @@ class JobScoreOutput(BaseModel):
     salario_estimado_min: int | None = None
     salario_estimado_max: int | None = None
 
+    @field_validator("salario_estimado_min", "salario_estimado_max")
+    @classmethod
+    def drop_absurd_salary(cls, value: int | None) -> int | None:
+        """SQLite no admite enteros enormes; perder la estimación no invalida la puntuación."""
+        return value if value is not None and 0 <= value <= 10_000_000 else None
+
     @field_validator("razones")
     @classmethod
     def trim_reasons(cls, value: list[str]) -> list[str]:

@@ -20,6 +20,7 @@ from jobradar.scoring.prompts import (
     clip_job_description,
 )
 from jobradar.scoring.providers.base import (
+    InvalidReplyError,
     LLMProvider,
     ProviderError,
     QuotaExhaustedError,
@@ -202,7 +203,8 @@ def score_pending_jobs(
     """Puntúa ofertas `pending_score` en lotes del tamaño que admite el proveedor. Degrada con elegancia si falla cuota.
 
     No empieza lotes nuevos pasados `MAX_SCORING_SECONDS`. Salvo `max_batches` explícito, `agy` hace 1 lote y un
-    modelo local solo tiene el límite de tiempo: sus lotes son pequeños y no gastan cuota.
+    modelo local solo tiene el límite de tiempo: sus lotes son pequeños y no gastan cuota. Por eso también sigue
+    tras una respuesta inválida, pero no si falla la conexión.
     """
     batch_size = batch_size or provider.batch_size
     # Un modelo pequeño puede responder siempre mal a un lote: que no vuelva al frente y bloquee al resto
@@ -263,6 +265,8 @@ def score_pending_jobs(
             for job in batch:
                 _register_failed_attempt(job)
             db.commit()
+            if provider.is_local and isinstance(exc, InvalidReplyError):
+                continue
             break
 
         by_id = {out.job_id: out for out in outputs}
