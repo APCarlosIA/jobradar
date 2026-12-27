@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 
 from jobradar.config import get_settings
-from jobradar.profile.preferences import load_preferences, search_queries
+from jobradar.profile.preferences import TechnologiesConfig, load_preferences, search_terms
 from jobradar.sources.base import (
     JobSource,
     RateLimiter,
@@ -45,9 +45,13 @@ class JSearchSource(JobSource):
         self.last_errors = []
         last_exc: httpx.HTTPError | None = None
 
-        for term, city in search_queries(load_preferences(), 3):
+        prefs = load_preferences()
+        # Solo puestos: en un OR, una tecnología suelta llenaría la página de ofertas ajenas
+        roles = " OR ".join(search_terms(prefs.model_copy(update={"technologies": TechnologiesConfig()})))
+        places = ["Spain", *prefs.locations.allowed_cities[:2]] if roles else []
+        for place in places:
             params: dict[str, str | int] = {
-                "query": f"{term} {city or 'Spain'}", "country": "es", "date_posted": "month", "num_pages": 1,
+                "query": f"{roles} {place}", "country": "es", "date_posted": "month", "num_pages": 1,
             }
             self._limiter.wait()
             try:

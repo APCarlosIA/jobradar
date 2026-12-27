@@ -100,13 +100,21 @@ class Preferences(BaseModel):
         return [role for role in roles if any(ch.isalnum() for ch in role)]
 
 
+def role_alternatives(role: str) -> list[str]:
+    """Separa por barras: «Frontend/Backend Developer» son «Frontend Developer» y «Backend Developer»."""
+    found: list[str] = []
+    for part in re.split(r"\s+/\s+", GENDER_MARK_RE.sub("", role)):
+        sides = part.split("/")
+        joined = re.search(r"\S+/\S+", part)
+        if joined and any(len(side.split()) < 2 for side in sides):
+            sides = [part.replace(joined[0], word) for word in joined[0].split("/")]
+        found += [side.replace("/", " ").strip() for side in sides]
+    return [text for text in found if any(ch.isalnum() for ch in text)]
+
+
 def search_terms(prefs: Preferences, limit: int = 5) -> list[str]:
     """Términos de búsqueda: primero los puestos y después `want_more`, sin duplicados. Sin puestos no se busca."""
-    roles = [
-        part.replace("/", " ").strip()
-        for role in prefs.target_roles
-        for part in re.split(r"\s+/\s+", GENDER_MARK_RE.sub("", role))
-    ]
+    roles = [text for role in prefs.target_roles for text in role_alternatives(role)]
     if not roles:
         return []
     unique: dict[str, str] = {}

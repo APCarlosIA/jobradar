@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobradar.models import Job
-from jobradar.profile.preferences import GENDER_MARK_RE, Preferences
+from jobradar.profile.preferences import GENDER_MARK_RE, Preferences, role_alternatives
 
 TITLE_DOMAIN_RE = re.compile(
     r"\b(?:"
@@ -285,12 +285,13 @@ def _words(text: str) -> list[str]:
 def _role_variants(role: str) -> list[tuple[list[str], set[str]]]:
     """`(palabras, palabras distintivas)` de cada alternativa separada por barras."""
     variants = []
-    for part in _normalize_title(role).split("/"):
-        words = [w for w in _words(part) if w not in _SENIORITY] or _words(part)
+    for alternative in role_alternatives(role):
+        all_words = _words(_normalize_title(alternative))
+        words = [w for w in all_words if w not in _SENIORITY] or all_words
         generic = _SENIORITY | {"engineer"} | ({"software"} if "engineer" in words else set())
         if words:
             variants.append((words, set(words) - generic))
-    # «Senior/Lead Backend Engineer»: la parte genérica suelta casaría con cualquier título
+    # «Engineer / Data Analyst»: la parte genérica suelta casaría con cualquier título
     return [v for v in variants if v[1]] or variants
 
 

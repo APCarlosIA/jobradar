@@ -89,6 +89,7 @@ def test_role_accepts_equivalent_titles(role: str, title: str) -> None:
         ("Software Developer", "Principal Software Engineer"),
         ("Software Developer", "Software Sales Executive"),
         ("Java Developer", "JavaScript Developer"),
+        ("Software/Data Engineer", "Software Sales Executive"),
         ("JavaScript Developer", "Java Developer"),
         ("C Developer", "C++ Developer"),
         ("C++ Developer", "C# Developer"),
@@ -223,9 +224,34 @@ def test_search_terms_puts_roles_first_without_duplicates() -> None:
         target_roles=["Enfermero/a", " ", "—", "enfermero", "Backend / Data Engineer", "UI/UX Designer"],
         technologies={"want_more": ["Python", "C++", "enfermero"]},
     )
-    assert search_terms(prefs, 10) == ["Enfermero", "Backend", "Data Engineer", "UI UX Designer", "Python", "C++"]
+    assert search_terms(prefs, 10) == [
+        "Enfermero", "Backend", "Data Engineer", "UI Designer", "UX Designer", "Python", "C++",
+    ]
     assert search_terms(prefs, 2) == ["Enfermero", "Backend"]
     assert search_terms(Preferences(technologies={"want_more": ["Python"]})) == []
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("Data Engineer/Data Analyst", ["Data Engineer", "Data Analyst"]),
+        ("Frontend/Backend Developer", ["Frontend Developer", "Backend Developer"]),
+        ("Diseñador UI/UX", ["Diseñador UI", "Diseñador UX"]),
+        ("Senior/Lead Backend Engineer", ["Senior Backend Engineer", "Lead Backend Engineer"]),
+    ],
+)
+def test_slashes_are_searched_as_alternatives(role: str, expected: list[str]) -> None:
+    assert search_terms(Preferences(target_roles=[role])) == expected
+
+
+def test_jsearch_sends_every_form_of_the_role_in_few_requests(sent: list[dict]) -> None:
+    _save_prefs(
+        "target_roles: [Enfermera, Nurse, Enfermera UCI]\n"
+        "locations: {allowed_cities: [Málaga, Bilbao, Vigo]}\ntechnologies: {want_more: [Excel]}\n"
+    )
+    JSearchSource().fetch()
+    roles = "Enfermera OR Nurse OR Enfermera UCI"
+    assert [params["query"] for params in sent] == [f"{roles} {place}" for place in ("Spain", "Málaga", "Bilbao")]
 
 
 def test_search_queries_mix_nationwide_and_cities() -> None:
@@ -349,6 +375,7 @@ def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pyt
             html = client.get(path).text
             assert not [value for value in ("Valencia", "AI Engineer", "Empresa Actual", "Código y agentes") if value in html]
         assert "varias formas" in html
+        assert "Sin ciudades solo pasan ofertas en remoto" in html
         assert "Trabajo que quieres" in html
 
         client.post("/manual", data={"title": "Enfermera", "company": "Clínica", "description": "Turno de noche"})

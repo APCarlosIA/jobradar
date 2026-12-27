@@ -65,7 +65,7 @@
           {% endfor %}
         </select>
       </label>
-      {{ text('allowed_cities', 'Ciudades para presencial o híbrido, separadas por comas', prefs.locations.allowed_cities | join(', '), wide=true) }}
+      {{ text('allowed_cities', 'Ciudades para presencial o híbrido, separadas por comas. Sin ciudades solo pasan ofertas en remoto', prefs.locations.allowed_cities | join(', '), wide=true) }}
       <div class="flex flex-wrap gap-x-6 sm:col-span-2">
         <label class="check"><input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} /><span>Acepto remoto en mi país</span></label>
         <label class="check"><input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} /><span>Acepto remoto en la UE</span></label>
