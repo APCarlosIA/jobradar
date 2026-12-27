@@ -1116,8 +1116,8 @@ def test_pages_call_sample_offers_examples(sample_web) -> None:
     client, factory = sample_web
     dashboard = client.get("/").text
     assert dashboard.count('<option value="fixture:" >ejemplo</option>') == 1
-    assert dashboard.count("de ejemplo") >= 4
-    assert client.get("/?source=fixture:").text.count("de ejemplo") >= 4
+    assert dashboard.count("(ejemplo)") == 5
+    assert client.get("/?source=fixture:").text.count("(ejemplo)") == 5
     with factory() as db:
         job_id = db.scalar(select(Job.id).where(Job.scoring_status == "scored"))
     detail = client.get(f"/jobs/{job_id}").text
