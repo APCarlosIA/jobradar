@@ -451,3 +451,11 @@ def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:
         provider.check_connection()
     out.stdout = json.dumps({"result": "OK"})
     provider.check_connection()
+
+
+def test_agy_failure_without_stderr_says_what_to_do(monkeypatch) -> None:
+    out = SimpleNamespace(returncode=1, stdout="PROMPT-PRIVADO", stderr="")
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: out)
+    with pytest.raises(ProviderError, match="terminal") as info:
+        AgyCliProvider(agy_bin="agy").generate_text("p")
+    assert "PROMPT-PRIVADO" not in str(info.value)

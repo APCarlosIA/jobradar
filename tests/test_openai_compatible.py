@@ -263,6 +263,12 @@ def test_local_check_fails_mentioning_context_when_the_prompt_is_cut() -> None:
         _provider(lambda _r: _reply("No veo ningún código."), LOCAL).check_connection()
 
 
+@pytest.mark.parametrize("status", [400, 413])
+def test_local_check_mentions_context_when_the_server_rejects_the_long_prompt(status) -> None:
+    with pytest.raises(ProviderError, match="contexto"):
+        _provider(lambda _r: httpx.Response(status, text="CUERPO"), LOCAL).check_connection()
+
+
 def test_remote_check_is_a_short_call_and_reports_errors() -> None:
     seen: list[httpx.Request] = []
     _provider(lambda r: seen.append(r) or _reply("OK")).check_connection()

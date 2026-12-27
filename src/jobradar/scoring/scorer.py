@@ -205,8 +205,10 @@ def score_pending_jobs(
     modelo local solo tiene el límite de tiempo: sus lotes son pequeños y no gastan cuota.
     """
     batch_size = batch_size or provider.batch_size
+    # Un modelo pequeño puede responder siempre mal a un lote: que no vuelva al frente y bloquee al resto
+    order = (Job.score_attempts, Job.id) if provider.is_local else (Job.id,)
     candidates = db.scalars(
-        select(Job).where(Job.scoring_status == "pending_score").order_by(Job.id)
+        select(Job).where(Job.scoring_status == "pending_score").order_by(*order)
     ).all()
 
     to_score: list[Job] = []

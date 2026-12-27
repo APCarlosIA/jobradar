@@ -864,3 +864,19 @@ def test_model_calls_do_not_hold_the_database_write_lock(tmp_path) -> None:
         with pytest.raises(ProviderError):  # «# Texto» no es JSON, pero la llamada ya se hizo
             generate_project_proposals(db, _EchoProvider("c", on_call=write_from_another_connection), summary, custom_goal="x")
     assert len(writes) == 4
+
+
+def test_a_batch_that_always_fails_does_not_block_the_rest(tmp_path) -> None:
+    from jobradar.scoring.providers.base import ProviderError
+
+    class _FailsOnFirstJob(_EchoProvider):
+        def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+            if '"job_id": 1,' in prompt:
+                raise ProviderError("JSON inválido")
+            return super().score_batch(prompt)
+
+    summary = ProfileSummary(profile_hash="h")
+    with _db_with_pending(tmp_path, 4) as db:
+        provider = _FailsOnFirstJob(is_local=True, batch_size=1)
+        assert score_pending_jobs(db, provider, summary, Preferences()) == 0
+        assert score_pending_jobs(db, provider, summary, Preferences()) == 3

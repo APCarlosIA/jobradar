@@ -103,6 +103,8 @@ class OpenAICompatibleProvider(LLMProvider):
             raise ProviderError("La API redirige a otra dirección y no se sigue: revisa LLM_BASE_URL.")
         if resp.status_code != 200:
             hint = _STATUS_HINTS.get(resp.status_code, "la API rechazó la petición")
+            if self.is_local and resp.status_code in {400, 413}:
+                hint = "puede que el texto no quepa; amplía el contexto del modelo a 16.000 tokens o más"
             raise ProviderError(f"Error {resp.status_code} de la IA: {hint}.")
 
         try:
