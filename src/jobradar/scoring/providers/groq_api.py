@@ -7,6 +7,7 @@ from typing import Any
 from jobradar.models import JobScoreOutput
 from jobradar.scoring.providers.base import (
     DEFAULT_GENERATION_MAX_TOKENS,
+    CutReplyError,
     LLMProvider,
     ProviderError,
     QuotaExhaustedError,
@@ -15,13 +16,18 @@ from jobradar.scoring.providers.base import (
     sdk_error_code,
 )
 
+SCORING_MAX_TOKENS = 2048
+
 
 class GroqProvider(LLMProvider):
     """Proveedor opcional basado en Groq API."""
 
     name = "groq"
     supports_system_instruction = True
-    batch_size = 5  # el plan gratuito de Groq limita gpt-oss-120b a 8.000 tokens por minuto
+    # El plan gratuito limita gpt-oss-120b a 8.000 tokens por minuto. Cada oferta puntuada ocupa unos 300 de
+    # respuesta: con 3 queda la mitad de SCORING_MAX_TOKENS para razonar.
+    batch_size = 3
+    retries_alone = True
 
     def __init__(
         self,
@@ -33,6 +39,7 @@ class GroqProvider(LLMProvider):
         self.model = model
         self._client = client
         self.last_usage: tuple[int, int] = (0, 0)
+        self._was_cut = False
 
     def _get_client(self):
         if self._client is not None:
@@ -71,6 +78,7 @@ class GroqProvider(LLMProvider):
             in_tok = int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0
             out_tok = int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0
             self.last_usage = (in_tok, out_tok)
+            self._was_cut = getattr(resp.choices[0], "finish_reason", None) == "length"
             return str(resp.choices[0].message.content or "")
         except Exception as exc:  # noqa: BLE001
             code = sdk_error_code(exc)
@@ -87,15 +95,12 @@ class GroqProvider(LLMProvider):
         prompt: str,
         *,
         system_instruction: str | None = None,
-        max_output_tokens: int | None = 2048,
+        max_output_tokens: int | None = SCORING_MAX_TOKENS,
     ) -> list[JobScoreOutput]:
-        return extract_json_array(
-            self._complete(
-                prompt,
-                system_instruction=system_instruction,
-                max_output_tokens=max_output_tokens,
-            )
-        )
+        text = self._complete(prompt, system_instruction=system_instruction, max_output_tokens=max_output_tokens)
+        if self._was_cut:
+            raise CutReplyError("La respuesta de Groq llegó cortada. Vuelve a puntuar o usa otro modelo.")
+        return extract_json_array(text)
 
     def generate_text(
         self,

@@ -20,6 +20,7 @@ from jobradar.scoring.prompts import (
     clip_job_description,
 )
 from jobradar.scoring.providers.base import (
+    CutReplyError,
     InvalidReplyError,
     LLMProvider,
     ProviderError,
@@ -208,7 +209,7 @@ def score_pending_jobs(
     """
     batch_size = batch_size or provider.batch_size
     # Un modelo pequeño puede responder siempre mal a un lote: que no vuelva al frente y bloquee al resto
-    order = (Job.score_attempts, Job.id) if provider.is_local else (Job.id,)
+    order = (Job.score_attempts, Job.id) if provider.is_local or provider.retries_alone else (Job.id,)
     candidates = db.scalars(
         select(Job).where(Job.scoring_status == "pending_score").order_by(*order)
     ).all()
@@ -237,13 +238,16 @@ def score_pending_jobs(
     batches_run = 0
     started = monotonic()
 
-    for idx in range(0, len(to_score), batch_size):
+    retried = [job for job in to_score if job.score_attempts] if provider.retries_alone else []
+    fresh = [job for job in to_score if not (provider.retries_alone and job.score_attempts)]
+    batches = [fresh[idx : idx + batch_size] for idx in range(0, len(fresh), batch_size)] + [[job] for job in retried]
+
+    for batch in batches:
         if effective_max_batches is not None and batches_run >= effective_max_batches:
             break
         if batches_run and monotonic() - started >= MAX_SCORING_SECONDS:
             break
         batches_run += 1
-        batch = to_score[idx : idx + batch_size]
         system_prompt, user_prompt = build_batch_scoring_messages(batch, summary, prefs)
         try:
             outputs: list[JobScoreOutput] = call_score_batch(
@@ -258,6 +262,16 @@ def score_pending_jobs(
             usage.requests_count += 1
             usage.last_error = str(exc)
             usage.quota_reset_info = exc.reset_info
+            db.commit()
+            break
+        except CutReplyError as exc:
+            usage.requests_count += 1
+            in_tok, out_tok = getattr(provider, "last_usage", (0, 0))
+            usage.input_tokens = (usage.input_tokens or 0) + in_tok
+            usage.output_tokens = (usage.output_tokens or 0) + out_tok
+            usage.last_error = str(exc)
+            for job in batch:  # la próxima vez irán solas: así se descarta la que no cabe y no sus compañeras
+                _register_failed_attempt(job)
             db.commit()
             break
         except ProviderError as exc:
