@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Mapping
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,8 +25,11 @@ ENV_FILE = DATA_DIR / ".env"
 
 
 def ensure_data_dir() -> None:
-    """Crea la carpeta de datos solo para el usuario; si ya existe no toca sus permisos."""
+    """Crea la carpeta de datos solo para el usuario; si ya existe no toca sus permisos, solo cierra `.env`."""
     DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suppress(OSError, AttributeError):  # sin archivo, disco sin permisos o Windows: no impide arrancar
+        if ENV_FILE.stat().st_uid == os.getuid():
+            ENV_FILE.chmod(0o600)
 
 
 class Settings(BaseSettings):
@@ -37,7 +41,6 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    host: str = "127.0.0.1"
     port: int = 8000
     app_auth_token: str = ""
     database_url: str = f"sqlite:///{DATA_DIR / 'jobradar.db'}"

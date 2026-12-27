@@ -856,3 +856,36 @@ def test_text_that_is_not_a_salary_is_rejected_beside_its_field(client, profile_
     shown = reply.text.split(f'id="{field}"')[1].split("</label>")[0]
     assert f'value="{typed}"' in shown and 'aria-invalid="true"' in shown
     assert "no parece un sueldo" in shown.split(f'id="{field}-error"')[1]
+
+
+# --- Permisos de un `.env` que ya existía ----------------------------------------------
+
+
+@pytest.fixture
+def home_env() -> Path:
+    """El `.env` de la carpeta de datos de las pruebas; conftest lo borra antes de cada una."""
+    return Path(os.environ["JOBOFFERS_HOME"]) / ".env"
+
+
+def test_start_closes_an_open_env_file(home_env, client) -> None:
+    home_env.write_text(f"GEMINI_API_KEY={KEY}\n")
+    home_env.chmod(0o644)
+    with TestClient(create_app()):
+        assert stat.S_IMODE(home_env.stat().st_mode) == 0o600
+    assert home_env.read_text() == f"GEMINI_API_KEY={KEY}\n"
+
+
+@pytest.mark.parametrize("problem", ["ajeno", "chmod", "sin archivo"])
+def test_env_permissions_never_stop_the_start(home_env, client, monkeypatch, problem) -> None:
+    if problem != "sin archivo":
+        home_env.write_text("")
+        home_env.chmod(0o644)
+
+    def fail(*_args, **_kwargs):
+        raise PermissionError
+
+    if problem == "ajeno":
+        monkeypatch.setattr(os, "getuid", lambda: 987654)
+    monkeypatch.setattr(Path, "chmod", fail)
+    with TestClient(create_app()) as started:
+        assert started.get("/health").status_code == 200
