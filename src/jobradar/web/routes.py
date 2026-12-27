@@ -842,12 +842,19 @@ def _split_csv_lines(raw: str) -> list[str]:
 
 
 def _saved_texts(pdir: Path) -> dict[str, str]:
-    """Textos guardados y su huella, que delata un formulario abierto antes del último cambio."""
+    """Textos guardados y su huella (con la de cv.pdf), que delata un formulario abierto antes del último cambio."""
     texts = {
         key: (pdir / name).read_text(encoding="utf-8", errors="replace") if (pdir / name).exists() else ""
         for key, name in (("cv_md_text", "cv.md"), ("linkedin_text", "linkedin.md"), ("projects_text", "projects.md"))
     }
-    return {**texts, "texts_digest": hashlib.sha256(json.dumps(list(texts.values())).encode()).hexdigest()}
+    pdf = (pdir / "cv.pdf").read_bytes() if (pdir / "cv.pdf").exists() else b""
+    parts = (json.dumps(list(texts.values())).encode(), pdf)  # por separado: del PDF no se ve el texto y hay que avisar
+    return {**texts, "texts_digest": "-".join(hashlib.sha256(part).hexdigest() for part in parts)}
+
+
+def _same_text(one: str, other: str) -> bool:
+    """El navegador envía `\\r\\n` y al guardar se recortan los extremos."""
+    return one.replace("\r\n", "\n").strip() == other.replace("\r\n", "\n").strip()
 
 
 def _build_profile_view_context(
@@ -929,8 +936,10 @@ def profile_save(
         error += "."
         ctx = _build_profile_view_context(prefs=prefs, error=error)
         sent = {"cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
-        if stale:  # huella nueva y lo guardado en las casillas vacías: así se puede revisar y volver a guardar
-            ctx |= {key: value for key, value in sent.items() if value.strip()}
+        if stale:  # huella nueva y lo guardado a la vista: así se puede revisar y volver a guardar
+            sent = {key: value for key, value in sent.items() if value.strip()}
+            ctx["saved_now"] = {key: ctx[key] for key, value in sent.items() if not _same_text(value, ctx[key])}
+            ctx |= sent
         else:
             ctx |= {**sent, "texts_digest": texts_digest}
         ctx["error_field"] = field
@@ -987,13 +996,15 @@ def profile_save(
         except ValueError as exc:
             return reject(current_prefs, str(exc))
 
-        if texts_digest and texts_digest != _saved_texts(pdir)["texts_digest"]:
-            return reject(
-                updated_prefs,
-                "Los textos de tu perfil han cambiado en otra pestaña. Abajo tienes lo que escribiste y, en las casillas "
-                "que estaban vacías, lo guardado: revísalo y vuelve a guardar.",
-                stale=True,
+        saved_digest = _saved_texts(pdir)["texts_digest"]
+        if texts_digest and texts_digest != saved_digest:
+            error = (
+                "Tu perfil ha cambiado en otra pestaña. Si una casilla no coincide con lo guardado, debajo verás el texto "
+                "guardado ahora: al guardar se sustituirá por el de la casilla. Las que estaban vacías traen lo guardado."
             )
+            if (pdir / "cv.pdf").exists() and texts_digest.partition("-")[2] != saved_digest.partition("-")[2]:
+                error += " Tu CV en PDF ha cambiado: si dejas texto en la casilla del CV, al guardar se borrará ese PDF."
+            return reject(updated_prefs, error + " Revísalo y vuelve a guardar.", stale=True)
 
         field = "candidate_name"
         try:

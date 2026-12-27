@@ -602,6 +602,53 @@ def test_old_tab_neither_deletes_nor_overwrites_and_can_retry(client, profile_di
     assert not (profile_dir / "projects.md").exists()
 
 
+def _saved_now(html: str) -> dict[str, str]:
+    """Bloques «Texto guardado ahora» por casilla, con el HTML tal cual."""
+    return {part.split('"')[0]: part.split(">", 1)[1].split("</pre>")[0].strip() for part in html.split('<pre id="saved-')[1:]}
+
+
+def test_untouched_old_box_shows_the_newer_saved_text_each_time(client, profile_dir) -> None:
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    page = client.get("/profile").text
+    assert _saved_now(page) == {}
+    data = {**PROFILE, **TEXTS, "linkedin_text": "LinkedIn nuevo\r\n", "texts_digest": _digest(page)}
+    projects = profile_dir / "projects.md"
+    for newer in ("Proyecto nuevo\n\n### Panel <b>&", "Proyecto nuevo\n\n### Otro más"):  # dos cambios seguidos
+        projects.write_text(newer + "\n")
+        reply = client.post("/profile", data=data, follow_redirects=False)
+        assert reply.status_code == 400 and projects.read_text() == newer + "\n"
+        shown = newer.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        assert _saved_now(reply.text) == {"projects_text": shown}  # las casillas iguales no llevan bloque
+        assert "Texto guardado ahora" in reply.text and "lo que escribiste" not in reply.text
+        assert "PDF ha cambiado" not in reply.text
+        data["texts_digest"] = _digest(reply.text)
+    assert client.post("/profile", data=data, follow_redirects=False).status_code == 303
+    assert projects.read_text() == "Proyecto nuevo\n"
+
+
+def test_box_filled_after_a_mismatch_shows_the_newest_text(client, profile_dir) -> None:
+    old = _digest(client.get("/profile").text)
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    first = client.post("/profile", data={**PROFILE, "texts_digest": old})
+    assert first.status_code == 400 and _saved_now(first.text) == {}  # las vacías ya traen lo guardado
+    (profile_dir / "cv.md").write_text("CV aún más nuevo\n")
+    second = client.post("/profile", data={**PROFILE, **TEXTS, "texts_digest": _digest(first.text)})
+    assert second.status_code == 400 and _saved_now(second.text) == {"cv_text": "CV aún más nuevo"}
+
+
+def test_old_tab_does_not_replace_a_newer_pdf_without_saying_so(client, profile_dir) -> None:
+    for text in ("Triaje", "Quirófano"):  # PDF nuevo y PDF cambiado
+        old = _digest(client.get("/profile").text)
+        client.post("/profile", data=PROFILE, files={"cv_file": ("cv.pdf", _pdf(text), "application/pdf")})
+        before = _files(profile_dir)
+        data = {**PROFILE, "cv_text": "CV viejo", "texts_digest": old}
+        reply = client.post("/profile", data=data, follow_redirects=False)
+        assert reply.status_code == 400 and "PDF ha cambiado" in reply.text
+        assert _files(profile_dir) == before
+    retry = client.post("/profile", data={**data, "texts_digest": _digest(reply.text)}, follow_redirects=False)
+    assert retry.status_code == 303 and not (profile_dir / "cv.pdf").exists()
+
+
 def test_other_errors_keep_the_digest_that_was_sent(client, profile_dir) -> None:
     old = _digest(client.get("/profile").text)
     client.post("/profile", data={**PROFILE, **TEXTS})

@@ -16,6 +16,16 @@
 </label>
 {% endmacro %}
 
+{% macro saved_text(key, name) %}
+{% if saved_now and key in saved_now %}
+<details open>
+  <summary>Texto guardado ahora</summary>
+  {% if saved_now[key] %}<p class="text-sm text-alert">Al guardar se sustituirá por el de la casilla.</p>{% endif %}
+  <pre id="saved-{{ name }}" class="mt-2 whitespace-pre-wrap break-words font-sans">{{ saved_now[key] or 'No hay texto guardado.' }}</pre>
+</details>
+{% endif %}
+{% endmacro %}
+
 {% block content %}
 <h1>Tu baremo y tu perfil</h1>
 <p class="measure mt-2 text-soft">Se guarda en este equipo, en la carpeta profile.</p>
@@ -119,9 +129,12 @@
         <input id="cv_file" type="file" name="cv_file" accept=".pdf,.md,.txt" {{ described('cv_file') }} class="input file-input" />
         {{ problem('cv_file') }}
       </label>
-      <label class="field sm:col-span-2"><span>O pegar el CV como texto{% if has_cv_pdf %} (sustituye a cv.pdf){% endif %}</span>
-        <textarea id="cv_text" name="cv_text" rows="6" class="input">{{ cv_md_text }}</textarea>
-      </label>
+      <div class="min-w-0 space-y-2 sm:col-span-2">
+        <label class="field"><span>O pegar el CV como texto{% if has_cv_pdf %} (sustituye a cv.pdf){% endif %}</span>
+          <textarea id="cv_text" name="cv_text" rows="6" class="input">{{ cv_md_text }}</textarea>
+        </label>
+        {{ saved_text('cv_md_text', 'cv_text') }}
+      </div>
       <div class="space-y-2 sm:col-span-2">
         <label class="field"><span>Subir LinkedIn en .pdf, hasta 5 MB. Sustituye al texto de LinkedIn</span>
           <input id="linkedin_file" type="file" name="linkedin_file" accept=".pdf,.md,.txt" {{ described('linkedin_file', 'linkedin-help') }} class="input file-input" />
@@ -129,12 +142,18 @@
         </label>
         <p id="linkedin-help" class="measure text-sm text-soft">Para conseguir el PDF, abre tu perfil de LinkedIn en un ordenador, pulsa «Recursos» o «Más» y elige «Guardar en PDF». Si no te aparece, copia el texto de tu perfil y pégalo abajo.</p>
       </div>
-      <label class="field"><span>O pegar LinkedIn como texto</span>
-        <textarea id="linkedin_text" name="linkedin_text" rows="6" class="input">{{ linkedin_text }}</textarea>
-      </label>
-      <label class="field"><span>Proyectos y GitHub</span>
-        <textarea id="projects_text" name="projects_text" rows="6" class="input">{{ projects_text }}</textarea>
-      </label>
+      <div class="min-w-0 space-y-2">
+        <label class="field"><span>O pegar LinkedIn como texto</span>
+          <textarea id="linkedin_text" name="linkedin_text" rows="6" class="input">{{ linkedin_text }}</textarea>
+        </label>
+        {{ saved_text('linkedin_text', 'linkedin_text') }}
+      </div>
+      <div class="min-w-0 space-y-2">
+        <label class="field"><span>Proyectos y GitHub</span>
+          <textarea id="projects_text" name="projects_text" rows="6" class="input">{{ projects_text }}</textarea>
+        </label>
+        {{ saved_text('projects_text', 'projects_text') }}
+      </div>
     </div>
   </section>
 
