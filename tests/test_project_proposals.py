@@ -265,7 +265,7 @@ def test_web_gaps_project_proposals_flow(tmp_path, monkeypatch) -> None:
                 "provider_name": "gemini",
                 "count": "2",
                 "focus_skills": ["vLLM"],
-                "custom_goal": "Enfocado a producción",
+                "custom_goal": "Enfocado a producción. Soy Test Person, test@example.com, 612 345 678",
             },
             follow_redirects=False,
         )
@@ -280,6 +280,8 @@ def test_web_gaps_project_proposals_flow(tmp_path, monkeypatch) -> None:
         # Verificar que el prompt recibió el focus_skill y el custom_goal
         assert fake_provider.last_prompt is not None
         assert "Enfocado a producción" in fake_provider.last_prompt
+        for private in ("Test Person", "test@example.com", "612 345 678"):
+            assert private not in fake_provider.last_prompt
 
         # Cambiar estado de la primera propuesta a en_curso
         factory = get_session_factory(db_url)

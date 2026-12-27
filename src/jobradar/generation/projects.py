@@ -10,7 +10,8 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session, defer
 
 from jobradar.models import Job, ProjectProposal, ProjectProposalOutput
-from jobradar.profile.builder import ProfileSummary, format_profile_sections
+from jobradar.profile.builder import ProfileSummary, format_profile_sections, redact_for_ai
+from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prompts import wrap_untrusted_job_data
 from jobradar.scoring.providers.base import (
     LLMProvider,
@@ -269,7 +270,7 @@ def generate_project_proposals(
         top_jobs=top_jobs,
         count=safe_count,
         focus_skills=focus_clean,
-        custom_goal=custom_goal,
+        custom_goal=redact_for_ai(custom_goal, load_preferences()),
         existing_titles=existing_titles,
     )
 

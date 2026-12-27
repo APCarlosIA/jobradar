@@ -126,6 +126,15 @@ def compute_profile_hash(sanitized_context: str, prefs: Preferences) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
+def redact_for_ai(text: str, prefs: Preferences) -> str:
+    """Texto libre de la persona listo para enviar a la IA; sin cambios si desactivó la anonimización."""
+    if not prefs.anonymize.enabled:
+        return text
+    return sanitize_profile_text(
+        text, candidate_name=prefs.anonymize.candidate_name, keep_city=prefs.anonymize.keep_city
+    )
+
+
 def has_profile_text(profile_dir: Path | None = None) -> bool:
     """True si hay texto extraído (no solo ficheros) y, con anonimización activa, un nombre que redactar."""
     pdir = profile_dir or get_settings().profile_dir
@@ -158,32 +167,10 @@ def build_profile_summary(
             f"Ubicación: {location}. Sin CV ni proyectos cargados."
         )
 
-    if prefs.anonymize.enabled:
-        sanitized = sanitize_profile_text(
-            combined,
-            candidate_name=prefs.anonymize.candidate_name,
-            keep_city=prefs.anonymize.keep_city,
-        )
-        sanitized_cv = sanitize_profile_text(
-            raw["cv"],
-            candidate_name=prefs.anonymize.candidate_name,
-            keep_city=prefs.anonymize.keep_city,
-        )
-        sanitized_linkedin = sanitize_profile_text(
-            raw["linkedin"],
-            candidate_name=prefs.anonymize.candidate_name,
-            keep_city=prefs.anonymize.keep_city,
-        )
-        sanitized_projects = sanitize_profile_text(
-            raw["projects"],
-            candidate_name=prefs.anonymize.candidate_name,
-            keep_city=prefs.anonymize.keep_city,
-        )
-    else:
-        sanitized = combined
-        sanitized_cv = raw["cv"]
-        sanitized_linkedin = raw["linkedin"]
-        sanitized_projects = raw["projects"]
+    sanitized = redact_for_ai(combined, prefs)
+    sanitized_cv = redact_for_ai(raw["cv"], prefs)
+    sanitized_linkedin = redact_for_ai(raw["linkedin"], prefs)
+    sanitized_projects = redact_for_ai(raw["projects"], prefs)
 
     phash = compute_profile_hash(sanitized, prefs)
     summary_path = pdir / "profile_summary.json"
