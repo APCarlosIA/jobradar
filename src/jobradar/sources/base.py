@@ -120,7 +120,7 @@ def parse_salary(value: Any) -> int | None:
         raw = value.strip()
         if not raw:
             return None
-        match = re.search(r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d[\d.,]*)(\s?k\b)?", raw, flags=re.IGNORECASE)
+        match = re.search(r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d[\d.,]*)(\s?k(?:\b|(?=eur)))?", raw, flags=re.IGNORECASE)
         if not match:
             return None
         token = re.sub(r"\s", "", match.group(1)).strip(".,")
