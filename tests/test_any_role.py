@@ -15,7 +15,7 @@ import jobradar.db as db_mod
 from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.generation.projects import build_project_proposals_messages
 from jobradar.generation.writer import build_generation_messages
-from jobradar.models import Job
+from jobradar.models import GeneratedDoc, Job
 from jobradar.profile.builder import ProfileSummary, build_profile_summary
 from jobradar.profile.preferences import Preferences, SalaryConfig, load_preferences, search_queries, search_terms
 from jobradar.scoring.prompts import build_batch_scoring_messages
@@ -97,6 +97,8 @@ def test_role_accepts_equivalent_titles(role: str, title: str) -> None:
         ("Data Engineer", "Enfermera"),
         ("Data Engineer", "Staff Data Engineer"),
         ("Data Engineer", "Principal Data Engineer"),
+        ("Data Engineer", "Nurse, start date January"),
+        ("Scala Developer", "Account Executive, Scale"),
         ("Data Engineer", "Director of Data"),
         ("Data Engineer", "Head of Data"),
         ("Data Engineer", "VP Data"),
@@ -478,15 +480,48 @@ def test_role_change_reaches_stored_offers(path: str, tmp_path: Path, monkeypatc
     assert path == "scheduler" or "(1 listas para puntuar, 1 filtradas" in message
 
 
+def _stored_offer(key: str, title: str, status: str, **extra) -> Job:
+    return Job(
+        source="adzuna", dedup_key=key, title=title, company="Acme", location="Remote (Spain)",
+        remote_type="remote", description="", scoring_status=status, **extra,
+    )
+
+
 def test_recheck_counts_only_offers_that_change(tmp_path: Path) -> None:
     db_url = f"sqlite:///{tmp_path / 'counts.db'}"
     db_mod.init_db(db_url)
     with db_mod.get_session_factory(db_url)() as db:
-        for i, (status, score) in enumerate((("scored", 80.0), ("pending_score", None), ("filtered_out", None))):
-            title = "Camarero" if status == "filtered_out" else "Enfermera"
-            db.add(Job(
-                source="adzuna", dedup_key=str(i), title=title, company="Acme", location="Remote (Spain)",
-                remote_type="remote", description="", scoring_status=status, score_total=score,
-            ))
+        restored = _stored_offer("restored", "Enfermera", "filtered_out", score_total=70.0)
+        db.add_all([
+            _stored_offer("scored", "Enfermera", "scored", score_total=80.0),
+            _stored_offer("pending", "Enfermera", "pending_score"),
+            _stored_offer("filtered", "Camarero", "filtered_out"),
+            restored,
+        ])
         db.commit()
+        # La recuperada ya tiene nota: vuelve a `scored` y no está «lista para puntuar»
         assert run_prefilter(db, Preferences(target_roles=["Enfermera"]), recheck_existing=True) == (0, 0)
+        assert restored.scoring_status == "scored"
+
+
+def test_recheck_keeps_offers_already_handled(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'handled.db'}"
+    db_mod.init_db(db_url)
+    handled = {
+        **{state: {"kanban_status": state} for state in ("interesante", "aplicada", "entrevista", "descartada")},
+        "notas": {"notes": "Llamar el lunes"},
+        "documentos": {"generated_docs": [GeneratedDoc(doc_type="cover_letter", content_md="Hola", provider="fake")]},
+    }
+    with db_mod.get_session_factory(db_url)() as db:
+        db.add_all(_stored_offer(key, "Camarero", "scored", score_total=80.0, **extra) for key, extra in handled.items())
+        db.add(_stored_offer("descartada-filtrada", "Enfermera", "filtered_out", kanban_status="descartada"))
+        db.add(_stored_offer("notas en blanco", "Camarero", "scored", score_total=80.0, notes=" \n"))
+        db.add(_stored_offer("nueva con notas", "Enfermera", "pending_prefilter", notes="Ver"))
+        db.commit()
+        assert run_prefilter(db, Preferences(target_roles=["Enfermera"]), recheck_existing=True) == (1, 1)
+        assert {job.dedup_key: job.scoring_status for job in db.query(Job)} == {
+            **dict.fromkeys(handled, "scored"),
+            "descartada-filtrada": "filtered_out",
+            "notas en blanco": "filtered_out",
+            "nueva con notas": "pending_score",
+        }

@@ -10,7 +10,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from jobradar.models import Job
+from jobradar.models import GeneratedDoc, Job
 from jobradar.profile.preferences import GENDER_MARK_RE, Preferences, role_alternatives
 
 TITLE_DOMAIN_RE = re.compile(
@@ -226,19 +226,18 @@ def _stem(word: str) -> str:
     if len(word) < 4:
         return word
     word = re.sub(r"(?<=[rlnd])es$|(?<!s)s$", "", word)
-    return re.sub(r"[aeo]$", "", word) if len(word) > 3 else word
+    return re.sub(r"[ao]$|(?<=nt)e$", "", word) if len(word) > 3 else word
 
 
 # Equivalencias ES/EN de palabras frecuentes en títulos; lo que no está se compara tal cual
 _CANONICAL = {
     _stem(word): canonical
     for canonical, words in {
-        "software": "",
-        "engineer": "ingeniero developer dev desarrollador programador programmer",
+        "engineer": "engineer ingeniero developer dev desarrollador programador programmer",
         "designer": "disenador",
         "graphic": "grafico",
-        "nurse": "enfermero",
-        "manager": "gerente jefe gestor",
+        "nurse": "nurse enfermero",
+        "manager": "gerente jefe jefa gestor",
         "project": "proyecto",
         "analyst": "analista",
         "scientist": "cientifico",
@@ -250,7 +249,7 @@ _CANONICAL = {
         "teacher": "profesor",
         "agent": "agente",
         "technician": "tecnico",
-        "sales": "ventas",
+        "sales": "sales ventas",
         "marketing": "mercadotecnia",
         "support": "soporte",
         "quality": "calidad",
@@ -263,7 +262,7 @@ _CANONICAL = {
         "senior": "sr",
         "junior": "jr",
     }.items()
-    for word in [canonical, *words.split()]
+    for word in words.split()
 }
 _STOPWORDS = frozenset(["de", "del", "la", "el", "los", "las", "y", "e", "o", "a", "en", "para", "con", "of", "the", "and", "or", "in", "for", "with"])
 _SENIORITY = frozenset(["senior", "junior", "mid", "ssr", "semisenior", "lead"])
@@ -538,13 +537,14 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
 def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = False) -> tuple[int, int]:
     """Aplica el prefiltro a ofertas `pending_prefilter` (o reevalúa históricas si `recheck_existing`).
 
-    Devuelve cuántas ofertas cambian de estado: (pasan, filtradas).
+    Devuelve cuántas ofertas quedan listas para puntuar y cuántas pasan a filtradas.
     """
     if recheck_existing:
         candidates = db.scalars(select(Job)).all()
     else:
         candidates = db.scalars(select(Job).where(Job.scoring_status == "pending_prefilter")).all()
 
+    with_docs = set(db.scalars(select(GeneratedDoc.job_id)))
     passed_count = 0
     filtered_count = 0
 
@@ -552,7 +552,8 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
         if job.scoring_status != "pending_prefilter":
             if job.source == "manual" or job.source.startswith("fixture:"):
                 continue
-            if job.kanban_status in ("interesante", "aplicada", "entrevista"):
+            # Lo que la persona ya ha gestionado no se mueve
+            if job.kanban_status != "nueva" or job.notes.strip() or job.id in with_docs:
                 continue
 
         ok, reason = evaluate_prefilter(job, prefs)
@@ -560,7 +561,7 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
             # Solo transita desde estados del prefiltro: no pisar `pending_score` re-encolado ni `score_failed`
             if job.scoring_status in ("pending_prefilter", "filtered_out"):
                 job.scoring_status = "scored" if job.score_total is not None else "pending_score"
-                passed_count += 1
+                passed_count += job.scoring_status == "pending_score"
             job.prefilter_reason = None
         else:
             filtered_count += job.scoring_status != "filtered_out"

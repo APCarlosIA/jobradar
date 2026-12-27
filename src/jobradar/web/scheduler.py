@@ -44,7 +44,7 @@ def _run_scheduled_refresh_locked() -> None:
         runs = run_ingestion(db)
         prefs = load_preferences()
         passed, filtered = run_prefilter_if_needed(db, prefs)
-        logger.info("Refresco programado: %s fuentes, %s pasan prefiltro, %s filtradas", len(runs), passed, filtered)
+        logger.info("Refresco programado: %s fuentes, %s listas para puntuar, %s filtradas", len(runs), passed, filtered)
         if settings.gemini_api_key and has_profile_text():
             provider = get_scheduled_provider()
             summary = build_profile_summary()
