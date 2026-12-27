@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -480,3 +481,14 @@ def test_agy_reset_info_is_only_a_time_or_duration(monkeypatch, text, expected) 
     with pytest.raises(QuotaExhaustedError) as info:
         AgyCliProvider(agy_bin="agy").generate_text("p")
     assert info.value.reset_info == expected
+
+
+def test_agy_runs_in_an_empty_temporary_folder(monkeypatch, tmp_path) -> None:
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=ficticia\n")
+    script = tmp_path / "agy"
+    script.write_text('#!/bin/sh\ncat >/dev/null\nprintf \'{"result": "%s|%s"}\' "$PWD" "$(ls -A | wc -l | tr -d " ")"\n')
+    script.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    folder, files = AgyCliProvider(agy_bin="./agy").generate_text("p").split("|")  # ruta relativa: también vale
+    assert Path(folder).resolve() != tmp_path.resolve() and files == "0"
+    assert not Path(folder).exists()

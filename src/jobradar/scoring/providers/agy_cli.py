@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import tempfile
 
 from jobradar.models import JobScoreOutput
 from jobradar.scoring.providers.base import LLMProvider, ProviderError, QuotaExhaustedError, extract_json_array
@@ -46,19 +48,24 @@ class AgyCliProvider(LLMProvider):
         return f"INSTRUCCIONES DEL SISTEMA:\n{system_instruction}\n\n---\n\n{prompt}"
 
     def _run_once(self, prompt: str) -> str:
-        cmd = [self.agy_bin, "--output-format", "json", "--disable-slash-commands"]
+        # Ruta absoluta: `agy` no se ejecuta en la carpeta actual y una ruta relativa dejaría de valer
+        binary = os.path.abspath(self.agy_bin) if os.sep in self.agy_bin else self.agy_bin
+        cmd = [binary, "--output-format", "json", "--disable-slash-commands"]
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.append("-p")
         try:
-            proc = subprocess.run(
-                cmd,
-                input=prompt,
-                text=True,
-                capture_output=True,
-                timeout=self.timeout_sec,
-                check=False,
-            )
+            # `agy` es un agente que lee la carpeta donde arranca, y la de datos tiene `.env` y el CV sin ocultar
+            with tempfile.TemporaryDirectory(prefix="jobradar-agy-", ignore_cleanup_errors=True) as empty_dir:
+                proc = subprocess.run(
+                    cmd,
+                    cwd=empty_dir,
+                    input=prompt,
+                    text=True,
+                    capture_output=True,
+                    timeout=self.timeout_sec,
+                    check=False,
+                )
         except FileNotFoundError as exc:
             raise ProviderError(
                 f"No se encontró el binario '{self.agy_bin}' en el PATH. "
