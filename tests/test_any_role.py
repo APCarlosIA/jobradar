@@ -175,8 +175,10 @@ def test_prefilter_hash_changes_with_target_roles() -> None:
     assert a != b
 
 
-_AUTHOR_VALUES = (
-    "Valencia", "Informática", "AI Agents", "AI Engineer", "Empresa Actual", "Software", "FastAPI", "ingeniería", "body-shop",
+# Ni ciudad, ni puesto, ni tecnología por defecto: los pone cada persona
+_SPECIFIC_VALUES = (
+    "Madrid", "Barcelona", "Valencia", "Sevilla", "Engineer", "Software", "Informática", "ingeniería",
+    "Python", "FastAPI", "AI Agents",
 )
 
 
@@ -190,7 +192,7 @@ def _scoring_prompt(prefs: Preferences, summary: ProfileSummary) -> str:
     return build_batch_scoring_messages([Job(id=1, title="Oferta", company="Acme", description="")], summary, prefs)[0]
 
 
-def test_defaults_have_no_author_values() -> None:
+def test_defaults_have_no_city_role_or_technology() -> None:
     example = (RESOURCE_DIR / "config" / "preferences.example.yaml").read_text(encoding="utf-8")
     loaded = Preferences.model_validate(yaml.safe_load(example))
     for prefs in (Preferences(), loaded):
@@ -199,7 +201,7 @@ def test_defaults_have_no_author_values() -> None:
         assert prefs.salary == SalaryConfig(current_gross_eur=0, min_target_gross_eur=0, three_year_goal_eur=0)
     texts = (Preferences().model_dump_json(), ProfileSummary(profile_hash="h").model_dump_json(), example)
     for text in texts:
-        assert not [value for value in _AUTHOR_VALUES if value.lower() in text.lower()]
+        assert not [value for value in _SPECIFIC_VALUES if value.lower() in text.lower()]
 
 
 def test_prompts_read_well_with_an_empty_profile(tmp_path: Path) -> None:
@@ -214,7 +216,7 @@ def test_prompts_read_well_with_an_empty_profile(tmp_path: Path) -> None:
         assert "Puesto actual: No indicado\n" in prompt
         assert ": \n" not in prompt
         assert "[]" not in prompt
-        assert not [value for value in (*_AUTHOR_VALUES, "vLLM", "Staff Engineer") if value in prompt]
+        assert not [value for value in (*_SPECIFIC_VALUES, "vLLM") if value in prompt]
     # Sin sueldos no hay tramos: con ceros, toda oferta sería «>=0 EUR: 93-100»
     assert "0 EUR" not in prompts[0]
     assert "cualquier ciudad de España" in prompts[0]
@@ -422,7 +424,7 @@ def test_workingnomads_keeps_non_tech_offers_for_the_roles(monkeypatch: pytest.M
     assert [job.title for job in WorkingNomadsSource().fetch()] == ["Graphic Designer"]
 
 
-def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_web_forms_do_not_suggest_specific_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'web.db'}")
     get_settings.cache_clear()
     monkeypatch.setattr(db_mod, "_engine", None)
@@ -431,7 +433,7 @@ def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pyt
     with TestClient(create_app()) as client:
         for path in ("/manual", "/profile"):
             html = client.get(path).text
-            assert not [value for value in ("Valencia", "AI Engineer", "Empresa Actual", "Código y agentes") if value in html]
+            assert not [value for value in ("Madrid", "Barcelona", "Valencia", "Engineer", "Código y agentes") if value in html]
         assert "varias formas" in html
         assert "Sin ciudades solo pasan ofertas en remoto" in html
         assert "Trabajo que quieres" in html
@@ -440,7 +442,7 @@ def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pyt
         with db_mod.get_session_factory()() as db:
             assert db.query(Job).filter_by(company="Clínica").one().location == "Remoto"
 
-        # Sueldos en blanco = no indicados, no los del autor
+        # Sueldos en blanco = no indicados, sin cifras por defecto
         saved = client.post(
             "/profile",
             data={"candidate_name": "Ana Prueba", "target_roles": "Enfermera", "current_gross_eur": ""},

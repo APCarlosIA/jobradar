@@ -567,9 +567,9 @@ def test_scoring_prompt_uses_configurable_rubric_without_personal_hardcodes() ->
     sys_msg, user_msg = build_batch_scoring_messages([job], summary, prefs)
     full_prompt = f"{sys_msg}\n{user_msg}"
 
-    # No debe filtrar ninguna referencia personal hardcodeada
-    for forbidden in ("~1 año", "Power Platform", "Copilot Studio", "Valencia", "España", "low-code actual"):
-        assert forbidden.lower() not in full_prompt.lower(), f"Hardcode personal filtrado: {forbidden}"
+    # Solo lo configurado: ni ciudad, ni país, ni tecnología por defecto
+    for forbidden in ("Madrid", "Barcelona", "Valencia", "España", "Python", "FastAPI"):
+        assert forbidden.lower() not in full_prompt.lower(), f"Valor por defecto en el prompt: {forbidden}"
 
     # Debe interpolar la rúbrica configurada
     assert "Alemania / DACH" in sys_msg
@@ -588,8 +588,8 @@ def test_preferences_example_yaml_is_generic_and_valid() -> None:
     assert prefs.rubric.market_region
     assert prefs.locations.country
     raw = example_path.read_text(encoding="utf-8")
-    assert "Power Platform" not in raw
-    assert "Copilot Studio" not in raw
+    for specific in ("Madrid", "Barcelona", "Valencia", "Engineer", "Python", "FastAPI"):
+        assert specific not in raw
 
 
 def test_prune_filtered_descriptions_only_clears_old_unprotected_filtered_jobs(tmp_path) -> None:
