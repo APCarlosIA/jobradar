@@ -118,6 +118,8 @@ def compute_profile_hash(sanitized_context: str, prefs: Preferences) -> str:
             "technologies": prefs.technologies.model_dump(),
             "favorite_companies": prefs.favorite_companies,
             "dealbreakers": prefs.dealbreakers,
+            "current_role": prefs.anonymize.keep_current_role,
+            "city": prefs.anonymize.keep_city,
         },
         sort_keys=True,
     )

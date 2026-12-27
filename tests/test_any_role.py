@@ -19,7 +19,7 @@ from jobradar.models import Job
 from jobradar.profile.builder import ProfileSummary, build_profile_summary
 from jobradar.profile.preferences import Preferences, SalaryConfig, load_preferences, search_queries, search_terms
 from jobradar.scoring.prompts import build_batch_scoring_messages
-from jobradar.scoring.prefilter import compute_prefilter_prefs_hash, evaluate_prefilter, matches_target_role
+from jobradar.scoring.prefilter import compute_prefilter_prefs_hash, evaluate_prefilter, matches_target_role, run_prefilter
 from jobradar.sources.adzuna import AdzunaSource
 from jobradar.sources.hackernews import HackerNewsHiringSource
 from jobradar.sources.infojobs import InfoJobsSource
@@ -27,6 +27,7 @@ from jobradar.sources.jobicy import JobicySource
 from jobradar.sources.jooble import JoobleSource
 from jobradar.sources.jsearch import JSearchSource
 from jobradar.sources.workingnomads import WorkingNomadsSource
+from jobradar.web import refresh_manager, scheduler
 from jobradar.web.app import create_app
 
 
@@ -71,6 +72,19 @@ def test_role_accepts_its_own_title(role: str) -> None:
         ("Senior/Lead Backend Engineer", "Backend Engineer"),
         ("Site Reliability Engineer", "SRE"),
         ("React Developer", "React.js Developer"),
+        ("Dependiente", "Dependienta"),
+        ("Dependienta", "Dependientes de tienda"),
+        ("Asistente administrativo", "Asistenta administrativa"),
+        ("Jefe de cocina", "Jefa de cocina"),
+        # Las profesiones que descarta la lista de IA no afectan a otros puestos
+        ("Contable", "Contable - Payroll"),
+        ("Contable", "Contable y Controller"),
+        ("Administrativo", "Administrativo Customer Service"),
+        ("React Developer", "React Native Mobile Engineer"),
+        ("Cloud Engineer", "Cloud DevOps Engineer"),
+        ("Data Engineer", "Data Engineer, Sales"),
+        ("Head of Product", "Head of Product, Growth"),
+        ("Engineering Manager", "Senior Engineering Manager"),
     ],
 )
 def test_role_accepts_equivalent_titles(role: str, title: str) -> None:
@@ -82,7 +96,17 @@ def test_role_accepts_equivalent_titles(role: str, title: str) -> None:
     [
         ("Data Engineer", "Enfermera"),
         ("Data Engineer", "Staff Data Engineer"),
-        ("Data Engineer", "Sales Data Analyst"),
+        ("Data Engineer", "Principal Data Engineer"),
+        ("Data Engineer", "Director of Data"),
+        ("Data Engineer", "Head of Data"),
+        ("Data Engineer", "VP Data"),
+        ("Data Engineer", "Chief Data Officer"),
+        ("Data Engineer", "Senior Manager, Data"),
+        ("Data Engineer", "Engineering Manager - Data"),
+        ("Data Engineer", "Distinguished Data Engineer"),
+        ("Enfermera", "Directora de Enfermeras"),
+        ("Backend Engineer", "Principal Backend Engineer"),
+        ("Engineering Manager", "Director, Engineering Manager Team"),
         ("DevOps Engineer", "Staff DevOps Engineer"),
         ("Product Manager", "Product Designer"),
         ("Product Manager", "Director, Product Manager Team"),
@@ -112,6 +136,15 @@ def test_role_rejects_other_titles(role: str, title: str) -> None:
 
 def test_rejection_reason_names_target_roles() -> None:
     assert _evaluate("Enfermera", "Data Engineer") == (False, "No coincide con tus puestos objetivo")
+
+
+def test_mixed_roles_use_their_own_exclusions() -> None:
+    roles = ("AI Engineer", "Contable")
+    assert _evaluate("Contable - Payroll", *roles) == (True, None)
+    assert _evaluate("AI Contable - Payroll", *roles) == (True, None)
+    assert _evaluate("Payroll AI Engineer", *roles)[0] is False
+    assert _evaluate("Payroll AI Engineer", "AI Engineer / Contable")[0] is False
+    assert _evaluate("Contable - Payroll", "AI Engineer / Contable") == (True, None)
 
 
 def test_ai_rules_only_open_for_ai_roles() -> None:
@@ -206,6 +239,14 @@ def test_summary_follows_current_role_and_city(tmp_path: Path) -> None:
     pdir = _write_profile(tmp_path, "anonymize: {keep_city: Bilbao, keep_current_role: Enfermera}")
     summary = build_profile_summary(pdir)
     assert (summary.current_role_company, summary.location) == ("Enfermera", "Bilbao")
+
+
+def test_profile_hash_includes_current_role_and_city(tmp_path: Path) -> None:
+    hashes = {
+        build_profile_summary(_write_profile(tmp_path, f"anonymize: {anonymize}")).profile_hash
+        for anonymize in ("{}", "{keep_city: Bilbao}", "{keep_current_role: Enfermera}")
+    }
+    assert len(hashes) == 3
 
 
 def test_skills_include_wanted_technologies_present_in_cv(tmp_path: Path) -> None:
@@ -388,3 +429,64 @@ def test_web_forms_do_not_suggest_author_values(tmp_path: Path, monkeypatch: pyt
         )
         assert saved.status_code == 303
         assert load_preferences().salary == SalaryConfig()
+
+
+@pytest.mark.parametrize("path", ["scheduler", "refresh"])
+def test_role_change_reaches_stored_offers(path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'roles.db'}")
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    db_mod.init_db(get_settings().database_url)
+    incoming: list[tuple[str, str]] = []
+
+    def _ingest(db, **_kw) -> list:
+        for title, source in incoming:
+            job = Job(
+                source=source, dedup_key=title, title=title, company="Acme", location="Remote (Spain)",
+                remote_type="remote", description="", scoring_status="pending_prefilter",
+            )
+            db.add(job)
+        db.commit()
+        incoming.clear()
+        return []
+
+    module = scheduler if path == "scheduler" else refresh_manager
+    monkeypatch.setattr(module, "run_ingestion", _ingest)
+
+    def refresh(role: str, *new: tuple[str, str]) -> tuple[dict[str, str], str]:
+        incoming.extend(new)
+        _save_prefs(f"target_roles: [{role}]\n")
+        message = ""
+        if path == "scheduler":
+            scheduler.run_scheduled_refresh()
+        else:
+            manager = refresh_manager.RefreshManager()
+            manager._run_worker()
+            message = manager.get_state().message or ""
+        with db_mod.get_session_factory()() as db:
+            return {job.title: job.scoring_status for job in db.query(Job)}, message
+
+    refresh("Data Engineer", ("Data Engineer", "adzuna"), ("Enfermera", "adzuna"))
+    statuses, message = refresh("Enfermera", ("Enfermera UCI", "fixture:demo"))
+    assert statuses == {"Data Engineer": "filtered_out", "Enfermera": "pending_score", "Enfermera UCI": "pending_score"}
+    assert path == "scheduler" or "(2 listas para puntuar, 1 filtradas" in message
+
+    # Sin cambios en las preferencias también se procesan las ofertas nuevas, y solo ellas cuentan
+    statuses, message = refresh("Enfermera", ("Enfermera de noche", "adzuna"), ("Camarero", "adzuna"))
+    assert (statuses["Enfermera de noche"], statuses["Camarero"]) == ("pending_score", "filtered_out")
+    assert path == "scheduler" or "(1 listas para puntuar, 1 filtradas" in message
+
+
+def test_recheck_counts_only_offers_that_change(tmp_path: Path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'counts.db'}"
+    db_mod.init_db(db_url)
+    with db_mod.get_session_factory(db_url)() as db:
+        for i, (status, score) in enumerate((("scored", 80.0), ("pending_score", None), ("filtered_out", None))):
+            title = "Camarero" if status == "filtered_out" else "Enfermera"
+            db.add(Job(
+                source="adzuna", dedup_key=str(i), title=title, company="Acme", location="Remote (Spain)",
+                remote_type="remote", description="", scoring_status=status, score_total=score,
+            ))
+        db.commit()
+        assert run_prefilter(db, Preferences(target_roles=["Enfermera"]), recheck_existing=True) == (0, 0)

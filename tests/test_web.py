@@ -448,7 +448,7 @@ def test_refresh_runs_in_background_prevents_overlap_and_exposes_status(tmp_path
         return [SourceRun(source_name="fake_bg", status="ok", fetched_count=2, inserted_count=2, duplicate_count=0)]
 
     monkeypatch.setattr("jobradar.web.refresh_manager.run_ingestion", _fake_run_ingestion)
-    monkeypatch.setattr("jobradar.web.refresh_manager.run_prefilter", lambda db, prefs: (2, 0))
+    monkeypatch.setattr("jobradar.web.refresh_manager.run_prefilter_if_needed", lambda db, prefs: (2, 0))
 
     app = create_app()
     with TestClient(app) as client:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import datetime, timedelta, UTC
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -119,6 +120,11 @@ EXCLUDED_TITLE_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+EXCLUDED_LEVEL_RE = re.compile(
+    r"\b(?:staff|principal|distinguished|directora?|vice president|s?vp|chief|c[efimopt]o|ciso|head of|"
+    r"engineering manager|senior manager)\b",
+    flags=re.IGNORECASE,
+)
 _DEALBREAKER_NEGATION_RE = re.compile(
     r"(?:\bsin\b|\bno\b|\bnot\b|\bwithout\b|\bzero\b|0%|\bcero\b)\s+(?:\w+\s+){0,2}$",
     flags=re.IGNORECASE,
@@ -220,17 +226,18 @@ def _stem(word: str) -> str:
     if len(word) < 4:
         return word
     word = re.sub(r"(?<=[rlnd])es$|(?<!s)s$", "", word)
-    return re.sub(r"[ao]$", "", word) if len(word) > 3 else word
+    return re.sub(r"[aeo]$", "", word) if len(word) > 3 else word
 
 
 # Equivalencias ES/EN de palabras frecuentes en títulos; lo que no está se compara tal cual
 _CANONICAL = {
     _stem(word): canonical
     for canonical, words in {
-        "engineer": "engineer ingeniero developer dev desarrollador programador programmer",
+        "software": "",
+        "engineer": "ingeniero developer dev desarrollador programador programmer",
         "designer": "disenador",
         "graphic": "grafico",
-        "nurse": "nurse enfermero",
+        "nurse": "enfermero",
         "manager": "gerente jefe gestor",
         "project": "proyecto",
         "analyst": "analista",
@@ -243,7 +250,7 @@ _CANONICAL = {
         "teacher": "profesor",
         "agent": "agente",
         "technician": "tecnico",
-        "sales": "sales ventas",
+        "sales": "ventas",
         "marketing": "mercadotecnia",
         "support": "soporte",
         "quality": "calidad",
@@ -256,7 +263,7 @@ _CANONICAL = {
         "senior": "sr",
         "junior": "jr",
     }.items()
-    for word in words.split()
+    for word in [canonical, *words.split()]
 }
 _STOPWORDS = frozenset(["de", "del", "la", "el", "los", "las", "y", "e", "o", "a", "en", "para", "con", "of", "the", "and", "or", "in", "for", "with"])
 _SENIORITY = frozenset(["senior", "junior", "mid", "ssr", "semisenior", "lead"])
@@ -282,31 +289,41 @@ def _words(text: str) -> list[str]:
     return [word for word in found if word not in _STOPWORDS]
 
 
-def _role_variants(role: str) -> list[tuple[list[str], set[str]]]:
-    """`(palabras, palabras distintivas)` de cada alternativa separada por barras."""
+class _RoleVariant(NamedTuple):
+    words: list[str]
+    distinctive: set[str]
+    is_ai: bool
+
+
+def _role_variants(role: str) -> list[_RoleVariant]:
+    """Palabras y palabras distintivas de cada alternativa separada por barras."""
     variants = []
     for alternative in role_alternatives(role):
         all_words = _words(_normalize_title(alternative))
         words = [w for w in all_words if w not in _SENIORITY] or all_words
         generic = _SENIORITY | {"engineer"} | ({"software"} if "engineer" in words else set())
         if words:
-            variants.append((words, set(words) - generic))
+            variants.append(_RoleVariant(words, set(words) - generic, targets_ai([alternative])))
     # «Engineer / Data Analyst»: la parte genérica suelta casaría con cualquier título
-    return [v for v in variants if v[1]] or variants
+    return [v for v in variants if v.distinctive] or variants
 
 
-def _variant_matches(title_words: list[str], words: list[str], distinctive: set[str]) -> bool:
-    if distinctive:
-        return distinctive <= set(title_words)
-    size = len(words)
-    windows = (title_words[i : i + size] for i in range(len(title_words) - size + 1))
-    return any(window in (words, words[::-1]) for window in windows)
+def _matching_variants(title: str, roles: list[str]) -> list[_RoleVariant]:
+    title_words = _words(_normalize_title(title))
+
+    def matches(variant: _RoleVariant) -> bool:
+        if variant.distinctive:
+            return variant.distinctive <= set(title_words)
+        words, size = variant.words, len(variant.words)
+        windows = (title_words[i : i + size] for i in range(len(title_words) - size + 1))
+        return any(window in (words, words[::-1]) for window in windows)
+
+    return [variant for role in roles for variant in _role_variants(role) if matches(variant)]
 
 
 def matches_target_role(title: str, roles: list[str]) -> bool:
     """True si el título contiene las palabras distintivas de algún puesto (en español o inglés)."""
-    title_words = _words(_normalize_title(title))
-    return any(_variant_matches(title_words, *variant) for role in roles for variant in _role_variants(role))
+    return bool(_matching_variants(title, roles))
 
 
 def targets_ai(roles: list[str]) -> bool:
@@ -314,27 +331,25 @@ def targets_ai(roles: list[str]) -> bool:
     return any(TITLE_EXPLICIT_STRONG_RE.search(role) for role in roles)
 
 
-def _title_exclusion(title: str, roles: list[str]) -> str | None:
-    """Aplica las exclusiones de título sin contar las palabras propias de los puestos pedidos que casan."""
-    normalized = _normalize_title(title)
-    title_words = _words(normalized)
+def _mask_own_words(title: str, variants: list[_RoleVariant]) -> str:
+    """Oculta las palabras propias de los puestos que casan, para que no cuenten como exclusión."""
     own_words: set[str] = set()
-    asks_full_role = False
-    for role in roles:
-        for words, distinctive in _role_variants(role):
-            if not _variant_matches(title_words, words, distinctive):
-                continue
-            own_words |= (distinctive - {"manager"}) or (set(words) - {"engineer", "software"})
-            asks_full_role |= not targets_ai([role]) and set(words) <= set(title_words)
+    for words, distinctive, _ in variants:
+        own_words |= (distinctive - {"manager"}) or (set(words) - {"engineer", "software"})
     # Las palabras de IA no se ocultan: `principal ml` y similares deben seguir excluyendo
     own_words = {w for w in own_words if not TITLE_EXPLICIT_STRONG_RE.search(w)}
+    if not own_words:
+        return title
     # Un marcador y no un hueco: sin él, «Senior Product Manager» quedaría en «senior manager»
-    checked = _WORD_RE.sub(lambda m: "x" if _canonical(m[0]) in own_words else m[0], normalized) if own_words else title
+    return _WORD_RE.sub(lambda m: "x" if _canonical(m[0]) in own_words else m[0], _normalize_title(title))
 
+
+def _ai_title_exclusion(title: str, variants: list[_RoleVariant]) -> str | None:
+    checked = _mask_own_words(title, variants)
     if EXCLUDED_TITLE_RE.search(checked):
         return f"Rol o seniority fuera de objetivo en título: {title}"
     is_explicit_ai_tech = bool(TITLE_EXPLICIT_STRONG_RE.search(title) and GENERIC_TECH_ROLE_RE.search(title))
-    if not is_explicit_ai_tech and not asks_full_role and EXCLUDED_DEPT_TITLE_RE.search(checked):
+    if not is_explicit_ai_tech and EXCLUDED_DEPT_TITLE_RE.search(checked):
         return f"Rol o departamento fuera de objetivo en título: {title}"
     return None
 
@@ -504,16 +519,27 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
         return True, None
 
     ai_rules = targets_ai(roles)
-    if not matches_target_role(title_clean, roles) and not (ai_rules and _has_relevant_keywords(job)):
-        suffix = " ni con las palabras clave de IA" if ai_rules else ""
-        return False, f"No coincide con tus puestos objetivo{suffix}"
+    matching = _matching_variants(title_clean, roles)
+    ai_variants = [v for v in matching if v.is_ai]
+    other_variants = [v for v in matching if not v.is_ai]
 
-    exclusion = _title_exclusion(title_clean, roles)
-    return (False, exclusion) if exclusion else (True, None)
+    # La lista completa de exclusiones es de quien busca IA; al resto solo le afecta el nivel de mando
+    if other_variants and not EXCLUDED_LEVEL_RE.search(_mask_own_words(title_clean, other_variants)):
+        return True, None
+    if ai_variants or (ai_rules and _has_relevant_keywords(job)):
+        exclusion = _ai_title_exclusion(title_clean, ai_variants)
+        return (False, exclusion) if exclusion else (True, None)
+    if other_variants:
+        return False, f"Nivel de mando o seniority fuera de objetivo en título: {title_clean}"
+    suffix = " ni con las palabras clave de IA" if ai_rules else ""
+    return False, f"No coincide con tus puestos objetivo{suffix}"
 
 
 def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = False) -> tuple[int, int]:
-    """Aplica el prefiltro a ofertas `pending_prefilter` (o reevalúa históricas si `recheck_existing`)."""
+    """Aplica el prefiltro a ofertas `pending_prefilter` (o reevalúa históricas si `recheck_existing`).
+
+    Devuelve cuántas ofertas cambian de estado: (pasan, filtradas).
+    """
     if recheck_existing:
         candidates = db.scalars(select(Job)).all()
     else:
@@ -523,7 +549,7 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
     filtered_count = 0
 
     for job in candidates:
-        if recheck_existing:
+        if job.scoring_status != "pending_prefilter":
             if job.source == "manual" or job.source.startswith("fixture:"):
                 continue
             if job.kanban_status in ("interesante", "aplicada", "entrevista"):
@@ -534,12 +560,12 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
             # Solo transita desde estados del prefiltro: no pisar `pending_score` re-encolado ni `score_failed`
             if job.scoring_status in ("pending_prefilter", "filtered_out"):
                 job.scoring_status = "scored" if job.score_total is not None else "pending_score"
+                passed_count += 1
             job.prefilter_reason = None
-            passed_count += 1
         else:
+            filtered_count += job.scoring_status != "filtered_out"
             job.scoring_status = "filtered_out"
             job.prefilter_reason = reason
-            filtered_count += 1
 
     db.commit()
     return passed_count, filtered_count

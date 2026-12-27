@@ -9,7 +9,7 @@ import threading
 from jobradar.db import get_session_factory
 from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.profile.preferences import load_preferences
-from jobradar.scoring.prefilter import run_prefilter
+from jobradar.scoring.prefilter import run_prefilter_if_needed
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class RefreshState:
 
 
 class RefreshManager:
-    """Ejecuta `run_ingestion` + `run_prefilter` en un hilo de fondo evitando solapamientos."""
+    """Ejecuta `run_ingestion` + `run_prefilter_if_needed` en un hilo de fondo evitando solapamientos."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -75,7 +75,7 @@ class RefreshManager:
             with pipeline_lock, factory() as db:
                 runs = run_ingestion(db, on_progress=self._on_progress)
                 prefs = load_preferences()
-                passed, filtered = run_prefilter(db, prefs)
+                passed, filtered = run_prefilter_if_needed(db, prefs)
 
             inserted_total = sum(r.inserted_count for r in runs)
             errors = [r for r in runs if r.status == "error"]
