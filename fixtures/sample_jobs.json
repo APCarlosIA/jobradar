@@ -15,7 +15,7 @@
     "salary_is_estimated": false,
     "kanban_status": "interesante",
     "scoring_status": "scored",
-    "score_total": 89.5,
+    "score_total": 90.0,
     "subscores": {
       "encaje_tecnico": 85,
       "codigo_agentes": 95,
@@ -53,7 +53,7 @@
     "salary_is_estimated": true,
     "kanban_status": "nueva",
     "scoring_status": "scored",
-    "score_total": 82.0,
+    "score_total": 82.5,
     "subscores": {
       "encaje_tecnico": 85,
       "codigo_agentes": 88,
@@ -91,7 +91,7 @@
     "salary_is_estimated": false,
     "kanban_status": "nueva",
     "scoring_status": "scored",
-    "score_total": 72.5,
+    "score_total": 72.8,
     "subscores": {
       "encaje_tecnico": 88,
       "codigo_agentes": 75,
@@ -146,7 +146,7 @@
     "salary_is_estimated": false,
     "kanban_status": "descartada",
     "scoring_status": "scored",
-    "score_total": 31.0,
+    "score_total": 15.7,
     "subscores": {
       "encaje_tecnico": 70,
       "codigo_agentes": 15,
