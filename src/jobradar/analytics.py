@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, load_only
 
+from jobradar.fixtures_loader import source_label
 from jobradar.generation.projects import normalize_skill_name
 from jobradar.models import Job
 
@@ -146,7 +147,7 @@ def build_market_report(db: Session, days: int | None = 30) -> dict[str, Any]:
         for sk in found_skills:
             skill_counter[sk] += 1
 
-        src = job.source or "unknown"
+        src = source_label(job.source or "unknown")
         entry = source_stats.setdefault(
             src, {"source": src, "total": 0, "aplicar": 0, "scores": []}
         )

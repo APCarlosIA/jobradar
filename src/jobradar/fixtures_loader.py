@@ -15,6 +15,11 @@ from jobradar.models import Job
 FIXTURE_SOURCE_PREFIX = "fixture:"
 
 
+def source_label(source: str) -> str:
+    """Nombre de la fuente en las páginas: las ofertas de ejemplo se agrupan como «ejemplo»."""
+    return "ejemplo" if source.startswith(FIXTURE_SOURCE_PREFIX) else source
+
+
 def purge_sample_fixtures(db: Session, *, commit: bool = True) -> int:
     """Elimina las ofertas de ejemplo (`fixture:*`) de la base de datos."""
     result = db.execute(delete(Job).where(Job.source.like(f"{FIXTURE_SOURCE_PREFIX}%")))

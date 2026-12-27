@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, defer
 from jobradar.analytics import build_market_report, render_market_markdown
 from jobradar.config import ENV_FILE, get_settings
 from jobradar.db import get_db
+from jobradar.fixtures_loader import FIXTURE_SOURCE_PREFIX
 from jobradar.generation.projects import (
     complete_project_proposal,
     count_matching_jobs_for_gaps,
@@ -46,7 +47,7 @@ from jobradar.profile.preferences import (
     save_preferences,
 )
 from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
-from jobradar.scoring.providers import configured_providers, default_provider_name, get_provider, is_default_configured
+from jobradar.scoring.providers import configured_providers, default_provider_name, get_provider, is_default_configured, provider_label
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import (
     explain_weighted_score,
@@ -281,7 +282,9 @@ def _get_status_context(db: Session) -> dict:
     pending_count = (
         db.scalar(select(func.count(Job.id)).where(Job.scoring_status == "pending_score")) or 0
     )
-    sources_list = sorted(s for s in db.scalars(select(Job.source).distinct()).all() if s)
+    # El filtro busca por texto contenido: el prefijo solo cubre todas las de ejemplo
+    sources = db.scalars(select(Job.source).distinct()).all()
+    sources_list = sorted({FIXTURE_SOURCE_PREFIX if s.startswith(FIXTURE_SOURCE_PREFIX) else s for s in sources if s})
     return {
         "recent_runs": recent_runs,
         "usages": usages,
@@ -483,7 +486,7 @@ def action_score(
     remaining_pending = (
         db.scalar(select(func.count(Job.id)).where(Job.scoring_status == "pending_score")) or 0
     )
-    msg = f"Puntuación con '{provider.name}': {scored} ofertas evaluadas."
+    msg = f"Puntuación con {provider_label(provider.name)}: {scored} {'oferta evaluada' if scored == 1 else 'ofertas evaluadas'}."
     if remaining_pending > 0:
         msg += f" Quedan {remaining_pending} ofertas pendientes para el siguiente lote."
     if usage and usage.last_error:
@@ -762,7 +765,7 @@ def generate_gap_projects(
             focus_skills=focus_skills,
             custom_goal=custom_goal,
         )
-        msg = f"Proyectos nuevos: {len(created)}, propuestos con {provider.name}."
+        msg = f"Proyectos nuevos: {len(created)}, propuestos con {provider_label(provider.name)}."
         return RedirectResponse(url=f"/gaps?msg={quote_plus(msg)}", status_code=303)
     except (ProviderError, ValueError) as exc:
         ctx = _build_gaps_context(

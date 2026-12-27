@@ -43,7 +43,7 @@
       {% set why = ui.unscored(job) %}
       {% if why %}<p class="measure">{{ why }}</p>{% endif %}
       {% if job.comparison_sentence %}<p class="measure mt-3 text-lg">{{ job.comparison_sentence }}</p>{% endif %}
-      {% if job.scored_by_provider %}<p class="mt-2 text-sm text-soft">Puntuada con {{ job.scored_by_provider | capitalize }}</p>{% endif %}
+      {% if job.scored_by_provider %}<p class="mt-2 text-sm text-soft">{% if job.scored_by_provider == 'fixture' %}Nota de ejemplo{% else %}Puntuada con {{ job.scored_by_provider | provider_label }}{% endif %}</p>{% endif %}
     </div>
   </div>
 </section>
@@ -98,7 +98,7 @@
       {% set doc_names = {'cover_letter': 'Carta de presentación', 'adapted_cv': 'CV adaptado', 'gap_plan': 'Plan para lo que te falta'} %}
       {% for doc in docs %}
       <details class="mt-4 border-t border-line" {% if loop.first %}open{% endif %}>
-        <summary>{{ doc_names.get(doc.doc_type, doc.doc_type) }}, con {{ doc.provider | capitalize }}</summary>
+        <summary>{{ doc_names.get(doc.doc_type, doc.doc_type) }}, con {{ doc.provider | provider_label }}</summary>
         <div class="flex flex-wrap gap-3 py-2">
           <button type="button" data-copy-target="doc-content-{{ doc.id }}" class="btn">Copiar</button>
           <a href="/jobs/{{ job.id }}/docs/{{ doc.id }}/download" class="btn">Descargar .md</a>

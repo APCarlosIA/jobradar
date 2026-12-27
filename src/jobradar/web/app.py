@@ -18,8 +18,8 @@ from fastapi.templating import Jinja2Templates
 
 from jobradar.config import get_settings
 from jobradar.db import get_session_factory, init_db
-from jobradar.fixtures_loader import load_sample_fixtures_if_empty
-from jobradar.scoring.providers import configured_providers
+from jobradar.fixtures_loader import load_sample_fixtures_if_empty, source_label
+from jobradar.scoring.providers import configured_providers, provider_label
 from jobradar.web.routes import router
 from jobradar.web.scheduler import create_scheduler_if_enabled
 
@@ -152,6 +152,8 @@ def create_app() -> FastAPI:
 
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     templates.env.globals["configured_providers"] = configured_providers
+    templates.env.filters["provider_label"] = provider_label
+    templates.env.filters["source_label"] = source_label
     app.state.templates = templates
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)

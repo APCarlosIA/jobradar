@@ -42,8 +42,15 @@ def configured_providers() -> list[tuple[str, str]]:
     if shutil.which(settings.agy_bin):
         found.append(("agy", "Agy"))
     with suppress(ProviderError):  # sin URL o modelo válidos no se ofrece
-        found.append(("compatible", "Modelo local" if get_provider("compatible").is_local else "API compatible"))
+        found.append(("compatible", "Modelo local" if get_provider("compatible").is_local else "Otra API"))
     return found
+
+
+def provider_label(name: str) -> str:
+    """Nombre legible de un proveedor guardado, aunque ya no esté configurado."""
+    if name == "compatible":
+        return dict(configured_providers()).get(name, "Otra API")
+    return name.capitalize()
 
 
 def is_default_configured() -> bool:

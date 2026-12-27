@@ -419,7 +419,7 @@ def test_configured_providers_lists_only_what_is_ready(monkeypatch, tmp_path) ->
     agy.write_text("#!/bin/sh\n")
     agy.chmod(0o755)
     _configure(monkeypatch, AGY_BIN=str(agy), LLM_BASE_URL="https://api.example.com/v1", GROQ_API_KEY="fake")
-    assert configured_providers() == [("groq", "Groq"), ("agy", "Agy"), ("compatible", "API compatible")]
+    assert configured_providers() == [("groq", "Groq"), ("agy", "Agy"), ("compatible", "Otra API")]
     assert not is_default_configured()  # el elegido es Gemini, sin clave
     _configure(monkeypatch, DEFAULT_LLM_PROVIDER="agy")
     assert is_default_configured()

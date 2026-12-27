@@ -98,7 +98,7 @@
             <h4 class="mb-2 font-semibold">Qué aprendes</h4>
             {{ ui.bullets(p.learning_outcomes, 'Sin especificar.') }}
           </div>
-          <p class="order-last text-sm text-soft sm:col-span-2">Propuesto con {{ p.provider | capitalize }}</p>
+          <p class="order-last text-sm text-soft sm:col-span-2">Propuesto con {{ p.provider | provider_label }}</p>
           {% if p.portfolio_pitch %}
           <div class="sm:col-span-2">
             <h4 class="mb-2 font-semibold">Cómo contarlo en el CV o en una entrevista</h4>

@@ -10,13 +10,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 import jobradar.db as db_mod
-from jobradar.config import get_settings
+from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
-from jobradar.models import Job, SourceRun
+from jobradar.models import GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
+from jobradar.profile.preferences import WeightsConfig
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.scoring.providers.openai_compatible import OpenAICompatibleProvider
+from jobradar.scoring.scorer import compute_weighted_score
 from jobradar.web import routes
 from jobradar.web.app import create_app
 from jobradar.web.scheduler import get_scheduled_provider
@@ -1053,3 +1055,84 @@ def test_scheduled_digest_does_not_depend_on_the_ai(tmp_path, monkeypatch, env) 
         monkeypatch.setattr(sched_mod, "has_alert_channel_configured", lambda: False)
         sched_mod.run_scheduled_refresh()
         assert sent == [True]
+
+
+@pytest.fixture
+def sample_web(tmp_path, monkeypatch):
+    """Cliente con las cinco ofertas de ejemplo y su fábrica de sesiones."""
+    db_url = f"sqlite:///{tmp_path / 'samples.db'}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    with TestClient(create_app()) as client:
+        yield client, get_session_factory(db_url)
+    get_engine(db_url).dispose()
+
+
+@pytest.mark.parametrize(
+    ("base_url", "label"),
+    [("http://127.0.0.1:11434/v1", "Modelo local"), ("https://api.example.com/v1", "Otra API"), ("", "Otra API")],
+)
+def test_pages_name_the_compatible_provider_for_people(sample_web, monkeypatch, base_url, label) -> None:
+    client, factory = sample_web
+    monkeypatch.setenv("LLM_BASE_URL", base_url)
+    monkeypatch.setenv("LLM_MODEL", "m")
+    get_settings.cache_clear()
+    with factory() as db:
+        job = db.scalars(select(Job).where(Job.scoring_status == "scored")).first()
+        job.scored_by_provider = "compatible"
+        db.add(GeneratedDoc(job_id=job.id, doc_type="gap_plan", content_md="Plan", provider="compatible"))
+        db.add(ProjectProposal(title="Proyecto", summary="Resumen", provider="compatible"))
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
+        db.add(LlmUsage(provider="compatible", usage_date=today, requests_count=1, jobs_scored_count=1))
+        db.commit()
+        job_id = job.id
+
+    dashboard = client.get("/").text
+    assert f"IA hoy, {label}: 1 oferta puntuada en 1 petición." in dashboard
+    detail = client.get(f"/jobs/{job_id}").text
+    assert f"Puntuada con {label}" in detail
+    assert f"Plan para lo que te falta, con {label}" in detail
+    gaps = client.get("/gaps").text
+    assert f"Propuesto con {label}" in gaps
+    assert "Compatible" not in dashboard + detail + gaps
+
+
+def test_score_message_names_the_provider_for_people(sample_web, monkeypatch) -> None:
+    client, _ = sample_web
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setenv("LLM_MODEL", "m")
+    get_settings.cache_clear()
+    monkeypatch.setattr(routes, "score_pending_jobs", lambda *_args, **_kwargs: 1)
+    monkeypatch.setattr(routes, "generate_project_proposals", lambda *_args, **_kwargs: [])
+    page = client.post("/actions/score", data={"provider_name": "compatible"}).text
+    assert "Puntuación con Modelo local: 1 oferta evaluada." in page
+    page = client.post("/gaps/projects/generate", data={"provider_name": "compatible"}).text
+    assert "propuestos con Modelo local." in page
+
+
+def test_pages_call_sample_offers_examples(sample_web) -> None:
+    client, factory = sample_web
+    dashboard = client.get("/").text
+    assert dashboard.count('<option value="fixture:" >ejemplo</option>') == 1
+    assert dashboard.count("de ejemplo") >= 4
+    assert client.get("/?source=fixture:").text.count("de ejemplo") >= 4
+    with factory() as db:
+        job_id = db.scalar(select(Job.id).where(Job.scoring_status == "scored"))
+    detail = client.get(f"/jobs/{job_id}").text
+    assert "Nota de ejemplo" in detail
+    market = client.get("/market").text
+    export = client.get("/market/export.md").text
+    assert export.count("- **ejemplo**: 5 ofertas") == 1
+    for page in (dashboard.replace('value="fixture:"', ""), detail, market, export):
+        assert "fixture" not in page.lower()
+
+
+def test_sample_totals_are_the_ones_the_app_computes() -> None:
+    samples = json.loads((RESOURCE_DIR / "fixtures" / "sample_jobs.json").read_text(encoding="utf-8"))
+    scored = [s for s in samples if s["scoring_status"] == "scored"]
+    assert len(scored) == 4
+    for item in scored:
+        expected = compute_weighted_score(SubScoresSchema(**item["subscores"]), WeightsConfig(), item["verdict"])
+        assert item["score_total"] == expected, item["title"]

@@ -35,7 +35,7 @@
   </details>
   {% endif %}
   {% for u in usages %}
-  <p class="text-soft">IA hoy, {{ u.provider | capitalize }}: {{ u.jobs_scored_count }} ofertas puntuadas en {{ u.requests_count }} peticiones{% if u.input_tokens or u.output_tokens %} ({{ u.input_tokens }} tokens de entrada y {{ u.output_tokens }} de salida){% endif %}.</p>
+  <p class="text-soft">IA hoy, {{ u.provider | provider_label }}: {{ u.jobs_scored_count }} {{ 'oferta puntuada' if u.jobs_scored_count == 1 else 'ofertas puntuadas' }} en {{ u.requests_count }} {{ 'petición' if u.requests_count == 1 else 'peticiones' }}{% if u.input_tokens or u.output_tokens %} ({{ u.input_tokens }} tokens de entrada y {{ u.output_tokens }} de salida){% endif %}.</p>
   {% endfor %}
   {% if failed_runs %}
   <div class="notice notice-error">
@@ -108,7 +108,7 @@
       <label class="field"><span>Fuente</span>
         <select name="source" class="input">
           {{ option('source', '', 'Todas') }}
-          {% for src in sources_list %}{{ option('source', src, src) }}{% endfor %}
+          {% for src in sources_list %}{{ option('source', src, src | source_label) }}{% endfor %}
         </select>
       </label>
       <label class="field"><span>Publicadas en</span>
