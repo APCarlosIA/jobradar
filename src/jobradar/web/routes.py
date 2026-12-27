@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, UTC
+import hashlib
 from io import BytesIO
+import json
 import math
 from pathlib import Path
 import re
@@ -778,7 +780,8 @@ def update_project_proposal_status(
         proposal.status = status
         db.commit()
         if status == "completado":
-            queued = complete_project_proposal(db, proposal)
+            with _profile_lock:
+                queued = complete_project_proposal(db, proposal)
             msg = (
                 f"«{proposal.title}» añadido a los proyectos de tu perfil. "
                 f"Ofertas que se volverán a puntuar: {queued}."
@@ -838,6 +841,15 @@ def _split_csv_lines(raw: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def _saved_texts(pdir: Path) -> dict[str, str]:
+    """Textos guardados y su huella, que delata un formulario abierto antes del último cambio."""
+    texts = {
+        key: (pdir / name).read_text(encoding="utf-8", errors="replace") if (pdir / name).exists() else ""
+        for key, name in (("cv_md_text", "cv.md"), ("linkedin_text", "linkedin.md"), ("projects_text", "projects.md"))
+    }
+    return {**texts, "texts_digest": hashlib.sha256(json.dumps(list(texts.values())).encode()).hexdigest()}
+
+
 def _build_profile_view_context(
     *,
     prefs: Preferences | None = None,
@@ -846,9 +858,6 @@ def _build_profile_view_context(
 ) -> dict:
     pdir = get_settings().profile_dir
     active_prefs = prefs or load_preferences(pdir)
-    cv_md_text = (pdir / "cv.md").read_text(encoding="utf-8", errors="replace") if (pdir / "cv.md").exists() else ""
-    linkedin_text = (pdir / "linkedin.md").read_text(encoding="utf-8", errors="replace") if (pdir / "linkedin.md").exists() else ""
-    projects_text = (pdir / "projects.md").read_text(encoding="utf-8", errors="replace") if (pdir / "projects.md").exists() else ""
     has_cv_pdf = (pdir / "cv.pdf").exists()
 
     summary_preview = None
@@ -864,9 +873,7 @@ def _build_profile_view_context(
     return {
         "prefs": active_prefs,
         "default_seniority": Preferences.model_fields["seniority"].default,
-        "cv_md_text": cv_md_text,
-        "linkedin_text": linkedin_text,
-        "projects_text": projects_text,
+        **_saved_texts(pdir),
         "has_cv_pdf": has_cv_pdf,
         "summary_preview": summary_preview,
         "banner_message": msg or None,
@@ -908,19 +915,25 @@ def profile_save(
     cv_text: str = Form(""),
     linkedin_text: str = Form(""),
     projects_text: str = Form(""),
+    texts_digest: str = Form(""),
     cv_file: UploadFile | None = File(default=None),
     linkedin_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
 ) -> HTMLResponse | RedirectResponse:
     pdir = get_settings().profile_dir
 
-    def reject(prefs: Preferences, error: str, field: str = "") -> HTMLResponse:
+    def reject(prefs: Preferences, error: str, field: str = "", *, stale: bool = False) -> HTMLResponse:
         error += " No se ha guardado nada"
         if any(upload and upload.filename for upload in (cv_file, linkedin_file)):
             error += ": vuelve a elegir tus archivos"  # el navegador no los conserva
         error += "."
         ctx = _build_profile_view_context(prefs=prefs, error=error)
-        ctx |= {"error_field": field, "cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
+        sent = {"cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
+        if stale:  # huella nueva y lo guardado en las casillas vacías: así se puede revisar y volver a guardar
+            ctx |= {key: value for key, value in sent.items() if value.strip()}
+        else:
+            ctx |= {**sent, "texts_digest": texts_digest}
+        ctx["error_field"] = field
         return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
     with _profile_lock:
@@ -974,6 +987,14 @@ def profile_save(
         except ValueError as exc:
             return reject(current_prefs, str(exc))
 
+        if texts_digest and texts_digest != _saved_texts(pdir)["texts_digest"]:
+            return reject(
+                updated_prefs,
+                "Los textos de tu perfil han cambiado en otra pestaña. Abajo tienes lo que escribiste y, en las casillas "
+                "que estaban vacías, lo guardado: revísalo y vuelve a guardar.",
+                stale=True,
+            )
+
         field = "candidate_name"
         try:
             if not any(ch.isalnum() for ch in updated_prefs.anonymize.candidate_name):
@@ -997,29 +1018,36 @@ def profile_save(
         except ValueError as exc:
             return reject(updated_prefs, str(exc), field)
 
-        pdir.mkdir(parents=True, exist_ok=True)
-        save_preferences(updated_prefs, pdir)
-
-        if cv_upload is not None:
-            ext, content, text = cv_upload
-            if ext == ".pdf":
-                (pdir / "cv.md").unlink(missing_ok=True)  # el extractor prefiere cv.pdf: evita CVs duplicados
-                (pdir / "cv.pdf").write_bytes(content)
-            else:
-                (pdir / "cv.pdf").unlink(missing_ok=True)
-                (pdir / "cv.md").write_text(text + "\n", encoding="utf-8")
-        elif cv_text.strip():
-            (pdir / "cv.pdf").unlink(missing_ok=True)  # si no, cv.pdf antiguo taparía el texto nuevo
-            (pdir / "cv.md").write_text(cv_text.strip() + "\n", encoding="utf-8")
-        else:
-            (pdir / "cv.md").unlink(missing_ok=True)  # casilla vaciada; un cv.pdf no sale en ella y se conserva
-
+        writes: dict[str, bytes] = {}
+        deletes: list[str] = []
+        if cv_upload is not None and cv_upload[0] == ".pdf":
+            writes["cv.pdf"] = cv_upload[1]
+            deletes.append("cv.md")  # el extractor prefiere cv.pdf: evita CVs duplicados
+        elif cv := cv_upload[2] if cv_upload else cv_text.strip():
+            writes["cv.md"] = f"{cv}\n".encode()
+            deletes.append("cv.pdf")  # si no, cv.pdf antiguo taparía el texto nuevo
+        elif texts_digest:
+            deletes.append("cv.md")  # casilla vaciada; un cv.pdf no sale en ella y se conserva
         linkedin = linkedin_upload[2] if linkedin_upload else linkedin_text.strip()  # la casilla llega con el texto anterior
         for name, content in (("linkedin.md", linkedin), ("projects.md", projects_text.strip())):
             if content:
-                (pdir / name).write_text(content + "\n", encoding="utf-8")
-            else:
-                (pdir / name).unlink(missing_ok=True)
+                writes[name] = f"{content}\n".encode()
+            elif texts_digest:
+                deletes.append(name)
+
+        # Primero se escribe todo aparte y se borra al final: un disco lleno no deja a nadie sin CV
+        pdir.mkdir(parents=True, exist_ok=True)
+        try:
+            for name, content in writes.items():
+                (pdir / f"{name}.tmp").write_bytes(content)
+            save_preferences(updated_prefs, pdir)
+            for name in writes:
+                (pdir / f"{name}.tmp").replace(pdir / name)
+        finally:
+            for name in writes:
+                (pdir / f"{name}.tmp").unlink(missing_ok=True)
+        for name in deletes:
+            (pdir / name).unlink(missing_ok=True)
 
         build_profile_summary(pdir)
 
@@ -1097,7 +1125,12 @@ def ai_save(
     try:
         save_ai_settings(values_from_form(option, api_key, base_url, model), ENV_FILE)
     except ProviderError as exc:
-        return _ai_view(request, error=str(exc), opened=option or "ninguna", status=400)
+        retype = {
+            "api": "la dirección y el modelo, y la clave si la habías puesto",
+            "local": "la dirección y el modelo, y la clave si la habías puesto",
+            "agy": "el modelo si lo habías cambiado",
+        }.get(option, "la clave y el modelo si los habías cambiado")
+        return _ai_view(request, error=f"{exc} Vuelve a escribir {retype}.", opened=option or "ninguna", status=400)
     msg = "IA guardada. Pulsa «Probar conexión» para comprobar que responde."
     if had_key and not get_settings().llm_api_key:
         msg += " La clave anterior se ha borrado porque era de otra dirección; si esta necesita clave, pégala y guarda."

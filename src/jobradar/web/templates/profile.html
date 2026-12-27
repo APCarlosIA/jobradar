@@ -22,6 +22,7 @@
 {{ ui.notices(banner_message, error) }}
 
 <form method="post" action="/profile" enctype="multipart/form-data" data-loading-text="Guardando…" class="mt-8">
+  <input type="hidden" name="texts_digest" value="{{ texts_digest }}" />
   <section class="section">
     <div>
       <h2>Cuánto pesa cada criterio</h2>

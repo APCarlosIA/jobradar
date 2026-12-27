@@ -17,6 +17,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 import jobradar.db as db_mod
 from jobradar import __main__ as cli
 from jobradar.config import ENV_FILE, Settings, get_settings
+from jobradar.models import ProjectProposal
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.providers import get_provider, is_default_configured
 from jobradar.scoring.providers.base import LLMProvider, ProviderError
@@ -72,6 +73,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db_mod, "_SessionLocal", None)
     with TestClient(create_app()) as test_client:
         yield test_client
+
+
+def _digest(html: str) -> str:
+    return html.split('name="texts_digest" value="')[1].split('"')[0]
 
 
 def _files(folder: Path) -> dict[str, bytes]:
@@ -310,6 +315,7 @@ def test_key_pasted_in_another_field_does_not_come_back(client, wrong) -> None:
     client.post("/ai", data=saved)
     reply = client.post("/ai", data={**saved, **wrong}, follow_redirects=False)
     assert reply.status_code == 400 and KEY not in reply.text
+    assert "Vuelve a escribir la dirección y el modelo" in reply.text
     assert 'value="https://api.example.com/v1"' in reply.text and 'value="mi-modelo"' in reply.text  # lo guardado
 
 
@@ -518,6 +524,22 @@ def test_two_saves_at_once_do_not_mix(client, profile_dir, monkeypatch) -> None:
     assert (profile_dir / "linkedin.md").read_text() == f"LinkedIn de {name}\n"
 
 
+def test_completing_a_project_waits_for_the_profile_save(client, profile_dir, monkeypatch) -> None:
+    with db_mod.get_session_factory()() as db:
+        proposal = ProjectProposal(title="Panel de turnos", summary="x")
+        db.add(proposal)
+        db.commit()
+        url = f"/gaps/projects/{proposal.id}/status"
+    called = threading.Event()
+    monkeypatch.setattr(routes, "complete_project_proposal", lambda *_args: called.set() or 0)
+    worker = threading.Thread(target=client.post, args=(url,), kwargs={"data": {"status": "completado"}})
+    with routes._profile_lock:
+        worker.start()
+        assert not called.wait(0.5)
+    worker.join(5)
+    assert called.is_set()
+
+
 def test_profile_form_shows_it_is_working(client) -> None:
     form = client.get("/profile").text.split('action="/profile"')[1].split(">")[0]
     assert 'data-loading-text="Guardando…"' in form
@@ -533,7 +555,8 @@ def test_cleared_fields_are_saved_empty(client, profile_dir) -> None:
     }
     client.post("/profile", data={**PROFILE, **full})
     assert load_preferences().locations.country == "Portugal"
-    reply = client.post("/profile", data={**PROFILE, **dict.fromkeys(full, "")}, follow_redirects=False)
+    blank = {**PROFILE, **dict.fromkeys(full, ""), "texts_digest": _digest(client.get("/profile").text)}
+    reply = client.post("/profile", data=blank, follow_redirects=False)
     assert reply.status_code == 303
     prefs = load_preferences()
     assert prefs.seniority == "Según la experiencia del CV"
@@ -543,6 +566,72 @@ def test_cleared_fields_are_saved_empty(client, profile_dir) -> None:
     assert (prefs.favorite_companies, prefs.dealbreakers) == ([], [])
     assert set(prefs.salary.model_dump().values()) == {0}
     assert "previo" not in (profile_dir / "profile_summary.json").read_text()
+    assert not any((profile_dir / name).exists() for name in ("cv.md", "linkedin.md", "projects.md"))
+
+
+TEXTS = {"cv_text": "CV nuevo", "linkedin_text": "LinkedIn nuevo", "projects_text": "Proyecto nuevo"}
+
+
+def test_missing_or_blank_boxes_without_digest_keep_the_files(client, profile_dir) -> None:
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    names = ("cv.md", "linkedin.md", "projects.md")
+    before = [(profile_dir / name).read_text() for name in names]
+    for boxes in ({}, dict.fromkeys(TEXTS, "")):
+        assert client.post("/profile", data={**PROFILE, **boxes}, follow_redirects=False).status_code == 303
+        assert [(profile_dir / name).read_text() for name in names] == before
+
+
+def test_old_tab_neither_deletes_nor_overwrites_and_can_retry(client, profile_dir) -> None:
+    old = _digest(client.get("/profile").text)  # pestaña abierta antes de guardar los textos
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    before = _files(profile_dir)
+    data = {**PROFILE, "candidate_name": "Eva Prueba", "cv_text": "CV viejo", "linkedin_text": "", "projects_text": " "}
+    reply = client.post("/profile", data={**data, "texts_digest": old}, follow_redirects=False)
+    assert reply.status_code == 400 and "otra pestaña" in reply.text
+    assert _files(profile_dir) == before
+    # Lo escrito se conserva; las casillas vacías traen lo guardado
+    boxes = [part.split(">", 1)[1].split("</textarea>")[0] for part in reply.text.split("<textarea")[1:]]
+    assert [box.strip() for box in boxes] == ["CV viejo", "LinkedIn nuevo", "Proyecto nuevo"]
+
+    fresh = _digest(reply.text)
+    assert fresh != old
+    retry = {**data, "linkedin_text": boxes[1], "projects_text": "", "texts_digest": fresh}
+    assert client.post("/profile", data=retry, follow_redirects=False).status_code == 303
+    assert (profile_dir / "cv.md").read_text() == "CV viejo\n"
+    assert (profile_dir / "linkedin.md").read_text() == "LinkedIn nuevo\n"
+    assert not (profile_dir / "projects.md").exists()
+
+
+def test_other_errors_keep_the_digest_that_was_sent(client, profile_dir) -> None:
+    old = _digest(client.get("/profile").text)
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    for wrong in ({"w_encaje_tecnico": "99"}, {"w_encaje_tecnico": "99", "cv_text": "x"}):
+        reply = client.post("/profile", data={**PROFILE, **wrong, "texts_digest": old})
+        assert reply.status_code == 400 and _digest(reply.text) == old
+    current = _digest(client.get("/profile").text)
+    reply = client.post("/profile", data={**PROFILE, "target_roles": "", "texts_digest": current})
+    assert reply.status_code == 400 and _digest(reply.text) == current
+
+
+def test_failed_write_keeps_the_previous_profile(client, profile_dir, monkeypatch) -> None:
+    client.post("/profile", data={**PROFILE, **TEXTS})
+    before = _files(profile_dir)
+    real_write = Path.write_bytes
+
+    def full_disk(path, content):
+        if path.name.startswith("cv.pdf"):
+            real_write(path, content[:10])
+            raise OSError("disco lleno")
+        return real_write(path, content)
+
+    monkeypatch.setattr(Path, "write_bytes", full_disk)
+    with pytest.raises(OSError, match="disco lleno"):
+        client.post(
+            "/profile",
+            data={**PROFILE, "candidate_name": "Eva Prueba", "linkedin_text": "otro"},
+            files={"cv_file": ("cv.pdf", _pdf("Triaje"), "application/pdf")},
+        )
+    assert _files(profile_dir) == before
 
 
 def test_blank_cv_box_keeps_the_uploaded_pdf(client, profile_dir) -> None:
