@@ -1,8 +1,9 @@
 [project]
 name = "jobradar"
 version = "0.1.0"
-description = "Buscador y puntuador local de ofertas de empleo frente a tu perfil técnico"
+description = "Buscador y puntuador local de ofertas de empleo frente a tu perfil, para cualquier profesión"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "apscheduler>=3.10.4",

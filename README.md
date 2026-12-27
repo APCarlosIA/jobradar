@@ -1,188 +1,167 @@
 # Job Radar
 
-![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
 [![CI](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml)
 
-Aplicación web **100 % local** (`FastAPI + HTMX + SQLite WAL`, escuchando solo en `127.0.0.1`) que reúne ofertas de empleo desde **14 fuentes abiertas/ATS** (Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio, Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads, Hacker News Hiring, Adzuna, Jooble, InfoJobs, JSearch), alertas de LinkedIn por correo/archivo y entrada manual; las filtra por reglas de coste cero y las puntúa contra tu perfil técnico anonimizado mediante salidas estructuradas de LLM.
+Job Radar reúne ofertas de empleo de varias fuentes, descarta las que no cumplen tus condiciones y puntúa el resto de 0 a 100 con la IA que elijas, según tu CV y lo que buscas. También redacta borradores de carta y de CV para cada oferta.
 
----
+Se ejecuta en tu ordenador y se usa desde el navegador. Sirve para cualquier profesión, aunque hoy casi todas las fuentes son de tecnología. Está pensado para buscar trabajo en España o en remoto dentro de la UE.
 
-## Capturas (datos de demostración)
+![Lista de ofertas con su nota, el desglose por criterio y el estado de cada una](docs/img/dashboard.png)
 
-> Las capturas se han generado exclusivamente con [`fixtures/sample_jobs.json`](fixtures/sample_jobs.json) y un perfil ficticio.
+<details>
+<summary>Ver el detalle de una oferta</summary>
 
-### Dashboard de ofertas y filtros HTMX
-![Dashboard de Job Radar con ofertas de ejemplo](docs/img/dashboard.png)
+![Detalle de una oferta: puntos a favor, riesgos, lo que falta y botones para preparar la candidatura](docs/img/job-detail.png)
 
-### Detalle de oferta, desglose de subpuntuaciones y generación de candidatura
-![Detalle de oferta con subpuntuaciones, riesgos, gaps y generador de carta/CV](docs/img/job-detail.png)
+</details>
 
----
+Las capturas usan un perfil ficticio y las [ofertas de ejemplo](fixtures/sample_jobs.json) que trae la aplicación.
+
+## Instalación
+
+Funciona en macOS y Linux. En Windows no se ha probado. Necesitas [uv](https://docs.astral.sh/uv/getting-started/installation/) y `git`; si no tienes Python 3.12 o posterior, `uv` lo descarga.
+
+```bash
+uv tool install git+https://github.com/APCarlosIA/jobradar
+joboffers
+```
+
+Si el terminal no encuentra `joboffers`, ejecuta `uv tool update-shell` y abre otro terminal.
+
+| Para | Comando |
+| --- | --- |
+| Actualizar | `uv tool upgrade jobradar` |
+| Usar otro puerto | `PORT=8080 joboffers` |
+| Cerrar | `Ctrl+C` en el terminal |
+| Desinstalar | `uv tool uninstall jobradar` |
+
+Tus datos están en `~/.joboffers`: perfil, base de datos y claves. Desinstalar no los borra. Para guardarlos en otra carpeta, define la variable de entorno `JOBOFFERS_HOME`.
+
+## Primer arranque
+
+1. `joboffers` abre el navegador en la página **Perfil**. Escribe tu nombre (se usa para ocultarlo), los puestos que buscas y tus ciudades. Añade el CV en PDF o como texto.
+2. Si quieres, añade tu LinkedIn: el PDF que exporta la propia web o el texto copiado.
+3. En **IA**, elige una opción, guarda y pulsa **Probar conexión**.
+4. En **Ofertas**, pulsa **Buscar ofertas nuevas**. La búsqueda sigue en segundo plano mientras usas la aplicación.
+5. Pulsa **Puntuar pendientes**. Se puntúa por lotes; si quedan ofertas, vuelve a pulsar.
+
+Al principio verás cinco ofertas de ejemplo. Desaparecen cuando llegan las primeras reales. Un PDF escaneado no contiene texto: en ese caso, pega el CV.
+
+## Elegir la IA
+
+| Opción | Coste | Quién recibe tu perfil |
+| --- | --- | --- |
+| Gemini | [Nivel gratuito con límites o pago por uso](https://aistudio.google.com/docs/pricing) | Google |
+| Groq | [Nivel gratuito con límites o pago por uso](https://console.groq.com/docs/billing-faqs) | Groq |
+| Suscripción de Google, con Antigravity CLI (`agy`) | La cuota de tu plan | Google |
+| Otra API compatible con OpenAI, como [OpenAI](https://developers.openai.com/api/docs/pricing) o [Claude](https://platform.claude.com/docs/en/about-claude/pricing) | De pago por uso en OpenAI y Claude, aparte de sus suscripciones | El servidor de la dirección que escribas |
+| Modelo local, con Ollama o LM Studio | Sin coste por uso | Nadie: no sale de tu equipo |
+
+**Si la prueba falla por el modelo**, cambia su nombre en la página **IA**. Los proveedores retiran modelos y el que viene escrito puede haber caducado. Consulta los retirados y sus sustitutos en [Gemini](https://aistudio.google.com/docs/deprecations) o en [Groq](https://console.groq.com/docs/deprecations).
+
+**OpenAI y Claude** necesitan una clave de API. Las direcciones son `https://api.openai.com/v1` y `https://api.anthropic.com/v1/`.
+
+### Ollama
+
+Un lote de ofertas no cabe en un contexto pequeño, y el modelo podría recibir el texto recortado. Arranca Ollama con [más contexto](https://docs.ollama.com/context-length):
+
+```bash
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+En su aplicación de escritorio, el contexto se cambia en los ajustes. Después, en **IA**, elige el modelo local con la dirección `http://127.0.0.1:11434/v1` y el nombre que muestra `ollama list`. La prueba de conexión comprueba que un texto largo llega entero.
+
+Los [modelos «cloud» de Ollama](https://docs.ollama.com/cloud) se ejecutan en sus servidores aunque la dirección sea local: con ellos tu perfil sí sale de tu equipo.
+
+### Antigravity CLI
+
+Instala `agy` e inicia sesión antes de elegirlo. Job Radar ejecuta el programa oficial sin leer tus credenciales, solo cuando pulsas un botón y con un lote por pulsación.
+
+Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas el 27 de diciembre de 2026, permiten usar la CLI en modo no interactivo. Prohíben usar sus credenciales fuera del programa oficial y convertirlo en un simple intermediario para acceder al modelo desde otro sistema. Si las incumples, Google puede suspender tu acceso a Antigravity. También puede usar lo que envías para mejorar sus productos, salvo que lo desactives en los ajustes. Lee las condiciones y decide si tu uso encaja; este proyecto no puede asegurártelo.
+
+## Privacidad
+
+**Qué recibe la IA.** Solo la que elijas, o la que selecciones junto al botón. Antes del envío se ocultan tu nombre, correo, teléfono, dirección, DNI o NIE y la dirección de tu perfil de LinkedIn. Es una búsqueda de patrones y puede fallar: revisa que tu CV no incluya nada que no quieras enviar.
+
+**Qué no se oculta.** El resto del CV, LinkedIn y proyectos, incluidos los enlaces a GitHub, y lo que escribas en el perfil: sueldos, ciudad y puesto actual. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar.
+
+**Qué reciben las fuentes.** Jobicy recibe los puestos o tecnologías que buscas. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. Ninguna recibe tu CV.
+
+**Gemini.** En el nivel gratuito, Google puede usar lo que envías para mejorar sus productos. En el Espacio Económico Europeo, Suiza y Reino Unido no: allí aplica al nivel gratuito las reglas de datos del servicio de pago. También exige el servicio de pago a quien ofrece aplicaciones con su API a usuarios de esos países. Comprueba tu caso en sus [condiciones](https://aistudio.google.com/docs/terms).
+
+**En tu equipo.** La aplicación solo atiende en `127.0.0.1`. Las claves que guardas en la página **IA** van a un archivo `.env` que solo puede leer tu usuario, sin cifrar.
+
+## Fuentes de ofertas
+
+| Tipo | Fuentes |
+| --- | --- |
+| Sin registro | Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads y Hacker News |
+| Portales de empresas | Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable y Personio, para las empresas de [`config/companies.yaml`](config/companies.yaml) |
+| Con clave propia | Adzuna, Jooble, InfoJobs y JSearch |
+| Tu correo | Alertas de empleo de LinkedIn |
+| A mano | Cualquier oferta, con su dirección o su texto |
+
+Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos como `.eml` en `~/.joboffers/inbox` (crea la carpeta si no existe) o configura el acceso IMAP.
+
+## Más ajustes
+
+Las claves de las fuentes, el correo, los avisos por Telegram y la búsqueda automática se configuran en `~/.joboffers/.env`; créalo si no existe. [`.env.example`](.env.example) explica cada variable. Reinicia la aplicación después de cambiarlo.
+
+La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática.
+
+## Docker
+
+```bash
+git clone https://github.com/APCarlosIA/jobradar.git
+cd jobradar
+docker build -t jobradar .
+docker run --rm -p 127.0.0.1:8000:8000 -v jobradar_data:/data jobradar
+```
+
+Abre `http://127.0.0.1:8000/profile`. El perfil, la base de datos y las claves quedan en el volumen `jobradar_data`.
+
+Dentro del contenedor, `127.0.0.1` es el propio contenedor, no tu equipo. Por eso no llega a un Ollama o LM Studio abierto en tu equipo. Para usar un modelo local o `agy`, instala Job Radar sin Docker.
+
+## Limitaciones
+
+- La nota es la opinión de un modelo sobre un texto. Sirve para ordenar, no para decidir por ti.
+- Muchas ofertas no publican salario. La IA lo estima y aparece como «(estimado)».
+- La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos.
+- Las cartas y los CV son borradores. Se le pide que no invente experiencia, pero nada lo comprueba después.
+- La lista de empresas se instala con el programa. Para cambiarla, trabaja desde un clon del repositorio.
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
-    S["14 fuentes abiertas / ATS<br/>+ Alertas LinkedIn (.eml/IMAP)<br/>+ URL manual"] --> I["Ingesta y deduplicación<br/>(pipeline.py + dedup.py)"]
-    I --> DB[("SQLite WAL<br/>(jobradar.db)")]
-    DB --> PF["Prefiltro por reglas<br/>(prefilter.py, coste 0)"]
-
-    P["Perfil local (profile/)<br/>CV, LinkedIn, proyectos, preferences.yaml"] --> SAN["Sanitizer PII<br/>(sanitizer.py → profile_summary.json)"]
-
-    PF --> SC["Scoring por lotes + caché score_hash<br/>(scorer.py → Gemini / Groq / Agy manual)"]
-    SAN --> SC
-    SC --> DB
-
-    DB --> UI["UI Web local (FastAPI + HTMX)<br/>Dashboard (/), Detalle (/jobs/{id}), Gaps (/gaps)"]
-    SAN --> GEN["Generación en Markdown<br/>(writer.py + projects.py)<br/>Carta, CV adaptado, plan de gaps y proyectos"]
-    DB --> GEN
-    GEN --> UI
+    F["Fuentes, alertas y ofertas a mano"] --> D["Ingesta y deduplicación"]
+    D --> B[("SQLite")]
+    B --> R["Reglas locales"]
+    R --> P["Puntuación por lotes"]
+    C["CV, LinkedIn y preferencias"] --> A["Ocultar datos personales"]
+    A --> P
+    P <--> IA["IA elegida"]
+    P --> B
+    B --> W["Web local"]
 ```
 
----
+Es una aplicación FastAPI con plantillas Jinja2, HTMX y SQLite. El código está en [`src/jobradar`](src/jobradar): `sources`, `ingestion`, `profile`, `scoring`, `generation` y `web`.
 
-## Arranque rápido (demo con fixtures en < 5 minutos)
+### Decisiones técnicas
 
-Sin configurar API keys ni perfil personal, Job Radar inicializa automáticamente la base de datos SQLite y carga ofertas de ejemplo desde `fixtures/sample_jobs.json`.
+- **Reglas antes que IA.** Puesto, ubicación, antigüedad y motivos de descarte se comprueban en local. Así no se gasta cuota en ofertas que nunca encajarían.
+- **La IA puntúa los criterios y el código calcula la nota.** El modelo da cinco puntuaciones; los pesos y los topes se aplican aparte. Cambiar los pesos recalcula las notas sin volver a llamar a la IA.
+- **Un solo destino para el perfil.** Si la IA elegida falla o no existe, se muestra un error. Nunca se prueba con otra, porque enviaría el perfil a quien no has elegido.
+- **Las ofertas son datos no fiables.** Su texto viaja marcado y separado de las instrucciones, para reducir el riesgo de que una oferta manipule la nota.
+- **Las respuestas se validan una a una.** Un elemento mal formado no invalida el resto del lote.
+- **Descargas en paralelo y escritura en serie.** SQLite admite un solo escritor. Si una fuente falla, las demás continúan.
+- **Servidor local con defensas de web pública.** Comprueba el origen de cada formulario y el nombre del host, porque otra página abierta en tu navegador podría intentar enviarle peticiones.
+- **HTMX y CSS ya compilado.** No hace falta Node para instalar ni desarrollar, y la interfaz no carga nada de terceros.
 
-### Opción 1: Sin Docker (Python 3.12+ y `uv`)
+## Desarrollo
 
-```bash
-git clone https://github.com/APCarlosIA/jobradar.git
-cd jobradar
-./run.sh
-# o, tras instalar el paquete en tu entorno:
-joboffers
-```
-
-`run.sh` crea `.env` a partir de `.env.example` si no existe, sincroniza dependencias con `uv sync --python 3.12`, inicializa `jobradar.db` (SQLite WAL + migraciones ligeras) cargando `fixtures/sample_jobs.json` si está vacía, y abre `http://127.0.0.1:${PORT:-8000}`.
-
-### Opción 2: Con Docker
-
-```bash
-docker build -t jobradar .
-docker run --rm -p 127.0.0.1:8000:8000 \
-  -v jobradar_data:/data \
-  jobradar
-```
-
-Abre `http://127.0.0.1:8000`. La base de datos SQLite persiste en el volumen `/data` (`DATABASE_URL=sqlite:////data/jobradar.db`). Para usar tus claves o tu perfil local, pasa variables de entorno (p. ej. `--env-file .env`) y monta tu carpeta local en `/data/profile`:
-
-```bash
-docker run --rm -p 127.0.0.1:8000:8000 \
-  --env-file .env \
-  -v jobradar_data:/data \
-  -v "$(pwd)/profile:/data/profile" \
-  jobradar
-```
-
-> El contenedor corre con usuario no-root (`appuser`) y `.dockerignore` excluye `.env`, `profile/`, `inbox/` y `*.db` del contexto de build.
-
----
-
-## Configuración de tu perfil (`profile/`, git-ignorado)
-
-1. Coloca en `profile/`:
-   - `cv.pdf` (o `cv.md`)
-   - `linkedin.md` (texto copiado de tu perfil)
-   - `projects.md` (descripción y enlaces de tus proyectos)
-   - `preferences.yaml` (puedes copiar [`config/preferences.example.yaml`](config/preferences.example.yaml))
-2. Genera y cachea el resumen anonimizado:
-
-```bash
-uv run python -m jobradar profile build
-```
-
----
-
-## Proveedores de IA (`LLMProvider`)
-
-Configurables en `.env` (ver [`.env.example`](.env.example)) y seleccionables en la interfaz:
-
-1. **Gemini API (`GeminiApiProvider`)**: usa `google-genai` con `GEMINI_API_KEY` (AI Studio, modelo por defecto `gemini-2.5-flash`), `response_schema`, `temperature=0`, rate limiting y backoff ante 429. Es el **único** proveedor permitido si activas `AUTO_REFRESH_ENABLED=true`.
-2. **Agy CLI (`AgyCliProvider`)**: ejecuta el binario oficial `agy -p --output-format json` (modelo configurable con `AGY_MODEL`) como subproceso usando tu sesión propia de `agy`. **Solo se ejecuta por acción manual ("Puntuar ahora")**, limitado a **1 lote por pulsación**: sin bucles, sin reintentos agresivos, sin paralelismo y nunca en tareas programadas. Si detecta cuota agotada, se detiene y muestra cuándo se resetea.
-3. **Groq (`GroqProvider`)**: respaldo opcional con `GROQ_API_KEY` (modelo por defecto `llama-3.3-70b-versatile`).
-
-Si no hay API keys o se agota la cuota, las ofertas permanecen en estado `pending_score` sin perder datos.
-
----
-
-## Flujo principal: Oferta → Gaps → Propuestas → Candidatura
-
-- **Dashboard (`/`):** paginado con filtros HTMX (búsqueda, ubicación, fuente, modalidad, veredicto, estado kanban, score mínimo, antigüedad y ordenación por score/recientes/salario) y cambio rápido de estado kanban desde cada tarjeta.
-- **Detalle (`/jobs/{id}`):** desglose de las 5 subpuntuaciones, razones, riesgos, skills faltantes y generación en Markdown (solo hechos reales del perfil, con botones **Copiar** y **Descargar `.md`**) de **carta de presentación**, **CV adaptado** y **plan rápido de cierre de gaps**.
-- **Gaps y Proyectos (`/gaps`):** ranking normalizado de skills faltantes en ofertas top y generador de propuestas de proyectos personales para portfolio con seguimiento de estado.
-
----
-
-## Privacidad, datos enviados y términos de uso
-
-- **Servidor estrictamente local:** escucha solo en `127.0.0.1` (y en Docker se publica solo en `127.0.0.1:8000`). Incluye protección anti-CSRF por validación de `Origin`/`Referer`/`Sec-Fetch-Site`, `Content-Security-Policy` estricta (sin `'unsafe-inline'` ni `'unsafe-eval'`), `Permissions-Policy` y assets estáticos servidos 100 % en local (`src/jobradar/web/static/`). `.env`, `profile/`, `inbox/` y `*.db` están en `.gitignore` y `.dockerignore`.
-- **Anonimización antes de enviar al modelo (`sanitizer.py`):** oculta por defecto nombre completo (con variantes con/sin tildes), email, teléfono, DNI/NIE, fecha de nacimiento, dirección exacta y URL personal de LinkedIn. Conserva ciudad/provincia, puesto y empresa actual y enlaces a tus repositorios de GitHub.
-- **Datos enviados a Gemini (`GeminiApiProvider`):** se envía el resumen anonimizado de tu perfil junto con el título, empresa, ubicación y descripción de las ofertas a evaluar (o para generar carta/CV). En el Espacio Económico Europeo (EEE), Google aplica condiciones de tratamiento equivalentes a servicios de pago incluso en el nivel gratuito de la API de Gemini; **verifica siempre los términos vigentes de Google AI Studio** antes de enviar información sensible.
-- **Riesgo de ToS con `agy` (`AgyCliProvider`):** usar tu suscripción de Google vía CLI está pensado exclusivamente para uso interactivo/manual puntual. Automatizarlo en cron o con bucles podría infringir los términos de servicio de tu cuenta de Google; por diseño, Job Radar bloquea `AgyCliProvider` en cualquier tarea programada.
-
----
-
-## Alertas de LinkedIn (sin scraping)
-
-Job Radar **no scrapea LinkedIn** (ni siquiera en la entrada manual por URL, donde `linkedin.com` está bloqueado explícitamente). Puedes ingerir alertas de dos formas:
-- Exportando emails de alertas como `.eml` o `.html` dentro de `inbox/`.
-- Configurando `IMAP_USER` e `IMAP_PASSWORD` (App Password) en `.env`. Si activas `IMAP_DELETE_PROCESSED=true`, los correos procesados se mueven de forma segura mediante `UID` a la carpeta `JobRadar/Processed` solo después de confirmar el guardado en SQLite.
-
----
-
-## Cómo añadir una fuente o un proveedor nuevo
-
-- **Nueva fuente:** crea un módulo en `src/jobradar/sources/` heredando de `JobSource` (`fetch() -> list[RawJob]`), respeta `robots.txt` (`is_allowed_by_robots`) y añádelo a `get_default_sources()` en `src/jobradar/ingestion/pipeline.py`.
-- **Nuevo proveedor LLM:** crea una clase en `src/jobradar/scoring/providers/` heredando de `LLMProvider` (`score_batch` y `generate_text`) y regístrala en `get_provider()` en `src/jobradar/scoring/providers/__init__.py`.
-
----
-
-## Limitaciones conocidas
-
-- **Salarios estimados:** muchas ofertas públicas no incluyen banda salarial; en esos casos el LLM estima un rango marcado como `(Estimado)`, lo que introduce incertidumbre en el subscore salarial.
-- **Refresco síncrono:** `POST /actions/refresh` consulta las fuentes secuencialmente en la misma petición HTTP (puede tardar 20–60 s dependiendo de las APIs externas).
-- **Descripciones cortas en algunas fuentes:** conectores como SmartRecruiters o alertas de email devuelven resúmenes breves en el listado sin descargar la descripción completa.
-
-El resto de mejoras planificadas está documentado en [`docs/backlog.md`](docs/backlog.md).
-
----
-
-## Assets frontend offline (Tailwind CSS y HTMX)
-
-La UI funciona **100 % sin conexión** y sin recursos de terceros:
-
-- **Tailwind CSS (`src/jobradar/web/static/tailwind.css`):** compilado con Tailwind Standalone CLI `v3.4.17` (sin Node en el repo ni en Docker). Para regenerarlo tras añadir clases en las plantillas:
-  ```bash
-  # Descargar binario oficial para tu arquitectura y verificar SHA-256 contra sha256sums.txt de la release v3.4.17
-  # macOS arm64 SHA-256: a1d0c7985759accca0bf12e51ac1dcbf0f6cf2fffb62e6e0f62d091c477a10a3
-  tailwindcss -c tailwind.config.js -i src/jobradar/web/static/input.css -o src/jobradar/web/static/tailwind.css --minify
-  ```
-  Los colores, medidas y componentes se definen en `src/jobradar/web/static/input.css`; `tailwind.config.js` solo expone esos valores como clases.
-- **Encode Sans (`src/jobradar/web/static/fonts/`):** fuente variable (peso y ancho) servida en local, con licencia SIL OFL 1.1 (`OFL.txt`).
-- **HTMX (`src/jobradar/web/static/htmx.min.js`):** vendorizado en versión `2.0.4` (`SHA-256: e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Para actualizarlo:
-  ```bash
-  curl -fsSL -o src/jobradar/web/static/htmx.min.js https://unpkg.com/htmx.org@<VERSION>/dist/htmx.min.js
-  shasum -a 256 src/jobradar/web/static/htmx.min.js
-  ```
-  *(Actualiza el hash y la versión en esta sección tras verificarlo.)*
-
----
-
-## Tests y linting
-
-```bash
-uv run ruff check src tests
-uv run pytest -v
-```
-
-Todos los tests usan mocks y un `conftest.py` aislado en `tmp_path`: nunca leen `profile/` real ni hacen llamadas reales a LLMs o IMAP.
-
----
+Las pruebas usan respuestas simuladas y se ejecutan con ruff en cada cambio de `main` ([CI](.github/workflows/ci.yml)). [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo preparar el entorno, pasarlas y añadir una fuente o una IA.
 
 ## Licencia
 
-Este proyecto se distribuye bajo la licencia **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`):
-- **Uso personal y no comercial:** permitido de forma gratuita.
-- **Uso comercial:** no permitido sin autorización previa. Todos los derechos comerciales quedan reservados al autor (`APCarlosIA`).
+[MIT](LICENSE). Incluye dos componentes de terceros: la tipografía Encode Sans, con licencia [SIL OFL 1.1](src/jobradar/web/static/fonts/OFL.txt), y [HTMX 2.0.4](https://github.com/bigskysoftware/htmx/blob/v2.0.4/LICENSE), con licencia Zero-Clause BSD.
