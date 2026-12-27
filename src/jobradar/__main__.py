@@ -126,7 +126,36 @@ def main(argv: list[str] | None = None) -> int:
     profile_sub = profile_parser.add_subparsers(dest="profile_action", required=True)
     profile_sub.add_parser("build", help="Genera profile/profile_summary.json")
 
+    eval_parser = sub.add_parser("eval", help="Ejecuta el banco de evaluación del puntuador sobre un perfil ficticio")
+    eval_parser.add_argument(
+        "--provider",
+        default="heuristic",
+        help="Proveedor a evaluar: heuristic (por defecto, sin red) o gemini, groq, agy, compatible",
+    )
+    eval_parser.add_argument("--out", default="", help="Ruta opcional donde guardar el informe en Markdown")
+
     args = parser.parse_args(argv)
+    if args.command == "eval":
+        from pathlib import Path
+
+        from jobradar.evals.runner import DeterministicHeuristicProvider, format_eval_markdown, run_evaluation
+        from jobradar.scoring.providers import get_provider
+        from jobradar.scoring.providers.base import ProviderError
+
+        try:
+            provider = (
+                DeterministicHeuristicProvider()
+                if args.provider.strip().lower() == "heuristic"
+                else get_provider(args.provider)
+            )
+            md = format_eval_markdown(run_evaluation(provider))
+        except ProviderError as exc:
+            print(exc)
+            return 1
+        if args.out:
+            Path(args.out).write_text(md, encoding="utf-8")
+        print(md, end="")
+        return 0
     if args.command == "init-db":
         return cmd_init_db()
     if args.command == "serve":

@@ -48,7 +48,7 @@ packages = ["src/jobradar"]
 "fixtures/sample_jobs.json" = "jobradar/_data/fixtures/sample_jobs.json"
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "config", "fixtures", "README.md", "LICENSE", "pyproject.toml"]
+only-include = ["src", "config", "fixtures", "README.md", "README.en.md", "LICENSE", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

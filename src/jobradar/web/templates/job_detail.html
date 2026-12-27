@@ -103,6 +103,9 @@
           <button type="button" data-copy-target="doc-content-{{ doc.id }}" class="btn">Copiar</button>
           <a href="/jobs/{{ job.id }}/docs/{{ doc.id }}/download" class="btn">Descargar .md</a>
         </div>
+        {% if doc_warnings and doc_warnings.get(doc.id) %}
+        <p class="notice my-2">Revisa antes de enviar: menciona <strong>{{ doc_warnings[doc.id] | join(', ') }}</strong>, que aparece en la oferta pero no en tu perfil.</p>
+        {% endif %}
         <pre id="doc-content-{{ doc.id }}" class="measure whitespace-pre-wrap break-words py-2 font-sans">{{ doc.content_md }}</pre>
       </details>
       {% endfor %}
