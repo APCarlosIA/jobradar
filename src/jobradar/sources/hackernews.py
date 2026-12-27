@@ -6,6 +6,8 @@ import re
 
 import httpx
 
+from jobradar.profile.preferences import load_preferences
+from jobradar.scoring.prefilter import matches_target_role, targets_ai
 from jobradar.sources.base import (
     JobSource,
     RawJob,
@@ -33,11 +35,11 @@ _LOC_HINT_RE = re.compile(
 )
 
 
-def _parse_hn_header(first_line: str) -> tuple[str, str, str]:
+def _parse_hn_header(first_line: str, default_title: str) -> tuple[str, str, str]:
     """Extrae (company, title, location) de la primera línea tipo `Company | Role | Location | ...`."""
     parts = [p.strip() for p in first_line.split("|") if p.strip()]
     if not parts:
-        return "HN Startup", "Software / AI Engineer", "Desconocida"
+        return "HN Startup", default_title, "Desconocida"
 
     company = parts[0][:120]
     title = ""
@@ -54,7 +56,7 @@ def _parse_hn_header(first_line: str) -> tuple[str, str, str]:
             location = segment[:160]
 
     if not title:
-        title = "AI / Software Engineer"
+        title = default_title
     if not location:
         location = "Remote" if "remote" in first_line.lower() else "Desconocida"
     return company, title, location
@@ -97,6 +99,9 @@ class HackerNewsHiringSource(JobSource):
         if not isinstance(children, list):
             return []
 
+        roles = load_preferences().target_roles
+        ai_rules = targets_ai(roles)
+        default_title = "AI / Software Engineer" if ai_rules else "Puesto sin indicar"
         jobs: list[RawJob] = []
         for child in children:
             if not isinstance(child, dict):
@@ -105,7 +110,7 @@ class HackerNewsHiringSource(JobSource):
             if not raw_text:
                 continue
             desc = clean_html(raw_text)
-            if not desc or not _AI_OR_TECH_HINT_RE.search(desc):
+            if not desc:
                 continue
 
             lines = [ln.strip() for ln in desc.splitlines() if ln.strip()]
@@ -114,7 +119,11 @@ class HackerNewsHiringSource(JobSource):
             first_line = lines[0]
             if _NON_HIRING_PREFIX_RE.search(first_line) or "|" not in first_line:
                 continue
-            company, title, loc = _parse_hn_header(first_line)
+            company, title, loc = _parse_hn_header(first_line, default_title)
+            # Antes del tope de 150: si no, ofertas ajenas dejarían fuera las que interesan
+            is_ai_offer = ai_rules and _AI_OR_TECH_HINT_RE.search(desc)
+            if roles and not is_ai_offer and not matches_target_role(title, roles):
+                continue
             child_id = str(child.get("id") or "").strip()
             hn_url = f"https://news.ycombinator.com/item?id={child_id}" if child_id else None
 

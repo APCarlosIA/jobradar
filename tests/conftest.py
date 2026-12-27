@@ -34,6 +34,7 @@ def _isolate_local_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     default_profile.mkdir()
     (default_profile / "cv.md").write_text("# CV\nPython, FastAPI\n", encoding="utf-8")
     (default_profile / "preferences.yaml").write_text(
+        "target_roles: [AI Engineer, Applied AI Engineer]\nlocations: {allowed_cities: [Valencia]}\n"
         "anonymize:\n  enabled: true\n  candidate_name: Test Person\n", encoding="utf-8"
     )
     monkeypatch.setenv("INBOX_DIR", str(tmp_path / "inbox"))

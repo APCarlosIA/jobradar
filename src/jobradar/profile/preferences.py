@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from jobradar.config import get_settings
 
@@ -92,6 +93,38 @@ class Preferences(BaseModel):
     ats_max_age_days: int | None = 90
     anonymize: AnonymizeConfig = Field(default_factory=AnonymizeConfig)
     rubric: RubricConfig = Field(default_factory=RubricConfig)
+
+    @field_validator("target_roles")
+    @classmethod
+    def drop_roles_without_text(cls, roles: list[str]) -> list[str]:
+        return [role for role in roles if any(ch.isalnum() for ch in role)]
+
+
+def search_terms(prefs: Preferences, limit: int = 5) -> list[str]:
+    """Términos de búsqueda: primero los puestos y después `want_more`, sin duplicados. Sin puestos no se busca."""
+    roles = [
+        part.replace("/", " ").strip()
+        for role in prefs.target_roles
+        for part in re.split(r"\s+/\s+", GENDER_MARK_RE.sub("", role))
+    ]
+    if not roles:
+        return []
+    unique: dict[str, str] = {}
+    for term in (*roles, *prefs.technologies.want_more):
+        unique.setdefault(term.strip().casefold(), term.strip())
+    unique.pop("", None)
+    return list(unique.values())[:limit]
+
+
+def search_queries(prefs: Preferences, limit: int) -> list[tuple[str, str]]:
+    """Pares `(término, ciudad)`; ciudad vacía = todo el país. Alterna para que `limit` no deje fuera las ciudades."""
+    terms = search_terms(prefs, limit)
+    if not terms:
+        return []
+    in_cities = [(terms[0], city) for city in prefs.locations.allowed_cities[:2]]
+    nationwide = [(term, "") for term in terms[1:]]
+    mixed = [query for pair in zip_longest(in_cities, nationwide) for query in pair if query]
+    return [(terms[0], ""), *mixed][:limit]
 
 
 def load_preferences(profile_dir: Path | None = None) -> Preferences:

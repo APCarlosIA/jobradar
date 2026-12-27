@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import httpx
 
+from jobradar.profile.preferences import load_preferences
+from jobradar.scoring.prefilter import matches_target_role
 from jobradar.sources.base import JobSource, RawJob, USER_AGENT, clean_html, parse_datetime
 
 
@@ -21,6 +23,7 @@ class WorkingNomadsSource(JobSource):
         if not isinstance(items, list):
             return []
 
+        roles = load_preferences().target_roles
         jobs: list[RawJob] = []
         for item in items:
             if not isinstance(item, dict):
@@ -30,9 +33,11 @@ class WorkingNomadsSource(JobSource):
             tags = str(item.get("tags") or "").strip()
             if not title:
                 continue
-            if category and category not in self.TECH_CATEGORIES:
+            if roles and category and category not in self.TECH_CATEGORIES:
                 text_hint = f"{title} {tags}".lower()
-                if not any(k in text_hint for k in ("ai", "llm", "python", "ml", "agent", "engineer", "developer")):
+                if not any(k in text_hint for k in ("ai", "llm", "python", "ml", "agent", "engineer", "developer")) and not (
+                    matches_target_role(title, roles)
+                ):
                     continue
 
             company = str(item.get("company_name") or "Desconocida").strip() or "Desconocida"

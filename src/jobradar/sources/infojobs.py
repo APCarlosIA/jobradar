@@ -7,6 +7,7 @@ import base64
 import httpx
 
 from jobradar.config import get_settings
+from jobradar.profile.preferences import load_preferences, search_terms
 from jobradar.sources.base import (
     JobSource,
     RateLimiter,
@@ -35,12 +36,6 @@ class InfoJobsSource(JobSource):
 
     name = "infojobs"
     API_URL = "https://api.infojobs.net/api/9/offer"
-    QUERIES: tuple[dict[str, str | int], ...] = (
-        {"q": "AI Engineer", "maxResults": 30},
-        {"q": "Inteligencia Artificial", "maxResults": 30},
-        {"q": "Power Platform Copilot Studio", "maxResults": 30},
-        {"q": "Azure AI", "province": "valencia", "maxResults": 30},
-    )
 
     def __init__(self) -> None:
         self.last_errors: list[str] = []
@@ -65,7 +60,9 @@ class InfoJobsSource(JobSource):
         self.last_errors = []
         last_exc: httpx.HTTPError | None = None
 
-        for params in self.QUERIES:
+        # Sin provincia: la API exige su propia clave y una ciudad cualquiera no lo es
+        for term in search_terms(load_preferences(), 4):
+            params: dict[str, str | int] = {"q": term, "maxResults": 30}
             self._limiter.wait()
             try:
                 resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=15.0)

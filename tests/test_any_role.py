@@ -2,19 +2,29 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
+import httpx
 import pytest
 import yaml
 
-from jobradar.config import RESOURCE_DIR
+from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.generation.projects import build_project_proposals_messages
 from jobradar.generation.writer import build_generation_messages
 from jobradar.models import Job
 from jobradar.profile.builder import ProfileSummary, build_profile_summary
-from jobradar.profile.preferences import Preferences, SalaryConfig
+from jobradar.profile.preferences import Preferences, SalaryConfig, search_queries, search_terms
 from jobradar.scoring.prompts import build_batch_scoring_messages
 from jobradar.scoring.prefilter import compute_prefilter_prefs_hash, evaluate_prefilter, matches_target_role
+from jobradar.sources.adzuna import AdzunaSource
+from jobradar.sources.hackernews import HackerNewsHiringSource
+from jobradar.sources.infojobs import InfoJobsSource
+from jobradar.sources.jobicy import JobicySource
+from jobradar.sources.jooble import JoobleSource
+from jobradar.sources.jsearch import JSearchSource
+from jobradar.sources.workingnomads import WorkingNomadsSource
 
 
 def _evaluate(title: str, *roles: str, description: str = "Descripción de la oferta.") -> tuple[bool, str | None]:
@@ -112,6 +122,10 @@ def test_without_usable_roles_nothing_is_filtered_by_role(roles: list[str]) -> N
         assert _evaluate(title, *roles) == (True, None)
 
 
+def test_roles_without_text_are_dropped() -> None:
+    assert Preferences(target_roles=[" ", "—", "Data Engineer"]).target_roles == ["Data Engineer"]
+
+
 def test_blank_role_does_not_match_everything() -> None:
     assert matches_target_role("Enfermera", ["  ", "—", "Data Engineer"]) is False
 
@@ -199,3 +213,123 @@ def test_skills_include_wanted_technologies_present_in_cv(tmp_path: Path) -> Non
 def test_estate_agent_is_not_an_ai_agent(tmp_path: Path) -> None:
     cv = "Agente inmobiliario. Coordiné a seis agentes de la oficina."
     assert build_profile_summary(_write_profile(tmp_path, "{}", cv=cv)).skills == []
+
+
+def test_search_terms_puts_roles_first_without_duplicates() -> None:
+    prefs = Preferences(
+        target_roles=["Enfermero/a", " ", "—", "enfermero", "Backend / Data Engineer", "UI/UX Designer"],
+        technologies={"want_more": ["Python", "C++", "enfermero"]},
+    )
+    assert search_terms(prefs, 10) == ["Enfermero", "Backend", "Data Engineer", "UI UX Designer", "Python", "C++"]
+    assert search_terms(prefs, 2) == ["Enfermero", "Backend"]
+    assert search_terms(Preferences(technologies={"want_more": ["Python"]})) == []
+
+
+def test_search_queries_mix_nationwide_and_cities() -> None:
+    prefs = Preferences(
+        target_roles=["Enfermera", "Nurse"], locations={"allowed_cities": ["Málaga", "Bilbao", "Vigo"]},
+    )
+    assert search_queries(prefs, 5) == [
+        ("Enfermera", ""), ("Enfermera", "Málaga"), ("Nurse", ""), ("Enfermera", "Bilbao"),
+    ]
+    assert search_queries(Preferences(locations={"allowed_cities": ["Bilbao"]}), 5) == []
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """Captura las peticiones de las fuentes sin salir a la red."""
+    for name in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "JOOBLE_API_KEY", "INFOJOBS_CLIENT_ID", "INFOJOBS_CLIENT_SECRET", "RAPIDAPI_KEY"):
+        monkeypatch.setenv(name, "test-key")
+    get_settings.cache_clear()
+    monkeypatch.setattr("jobradar.sources.base.RateLimiter.wait", lambda self: None)
+    requests: list[dict] = []
+
+    def _capture(url, *, params=None, json=None, **_kw):
+        requests.append(params or json)
+        return MagicMock(json=lambda: {})
+
+    monkeypatch.setattr(httpx, "get", _capture)
+    monkeypatch.setattr(httpx, "post", _capture)
+    return requests
+
+
+def _save_prefs(text: str) -> None:
+    (get_settings().profile_dir / "preferences.yaml").write_text(text, encoding="utf-8")
+
+
+SEARCH_SOURCES = [(AdzunaSource, 5), (JoobleSource, 5), (InfoJobsSource, 4), (JSearchSource, 3)]
+
+
+@pytest.mark.parametrize(("source", "max_requests"), SEARCH_SOURCES)
+def test_sources_search_the_requested_roles(source, max_requests: int, sent: list[dict]) -> None:
+    _save_prefs(
+        "target_roles: [Data Engineer, Ingeniero de datos, Analytics Engineer, ETL Developer]\n"
+        "locations: {allowed_cities: [Bilbao]}\n"
+        "technologies: {want_more: [Spark]}\n"
+        "anonymize: {candidate_name: Ana Prueba, keep_city: Getxo, keep_current_role: Analista en Acme}\n"
+    )
+    source().fetch()
+    assert 1 <= len(sent) <= max_requests
+    text = json.dumps(sent, ensure_ascii=False)
+    assert "Data Engineer" in text
+    assert source is InfoJobsSource or "Bilbao" in text
+    for forbidden in ("Valencia", "valencia", "n8n", "Power Platform", "Ana", "Getxo", "Acme"):
+        assert forbidden not in text.replace("Analytics", "").replace("Analista de", "")
+
+
+@pytest.mark.parametrize("source", [source for source, _ in SEARCH_SOURCES])
+def test_search_sources_send_nothing_without_roles(source, sent: list[dict]) -> None:
+    _save_prefs("technologies: {want_more: [Python]}\nlocations: {allowed_cities: [Bilbao]}\n")
+    assert source().fetch() == []
+    assert sent == []
+
+
+def test_adzuna_keeps_results_when_one_query_fails(sent: list[dict], monkeypatch: pytest.MonkeyPatch) -> None:
+    _save_prefs("target_roles: [Enfermera, Nurse]\nmax_age_days: 15\n")
+    offer = {"id": "1", "title": "Enfermera", "company": {"display_name": "Clínica"}}
+
+    def _get(_url, *, params, **_kw):
+        sent.append(params)
+        if params["what"] == "Nurse":
+            raise httpx.ConnectError("sin red")
+        return MagicMock(json=lambda: {"results": [offer, offer]})
+
+    monkeypatch.setattr(httpx, "get", _get)
+    source = AdzunaSource()
+    assert [job.title for job in source.fetch()] == ["Enfermera"]
+    assert source.last_errors == ["adzuna:Nurse (ConnectError)"]
+    assert {params["max_days_old"] for params in sent} == {15}
+
+
+def test_jobicy_tags_follow_the_roles(sent: list[dict]) -> None:
+    _save_prefs("target_roles: [Product Manager]\n")
+    JobicySource().fetch()
+    assert [params.get("tag") for params in sent] == [None, None, "Product Manager"]
+
+
+@pytest.mark.parametrize(
+    ("roles", "expected"),
+    [
+        ("[Product Designer]", ["Product Designer"]),
+        ("[Software Engineer]", []),
+        ("[AI Engineer]", ["AI / Software Engineer"]),
+        ("[]", ["Product Designer", "Puesto sin indicar"]),
+    ],
+)
+def test_hackernews_keeps_offers_for_the_roles(roles: str, expected: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    _save_prefs(f"target_roles: {roles}\n")
+    posts = ["Acme | Product Designer | Remote (EU)<p>Figma.</p>", "Beta | Remote (EU)<p>LLM agents.</p>"]
+    children = [{"id": i, "text": text} for i, text in enumerate(posts, 1)]
+    payload = {"hits": [{"objectID": "1"}], "children": children}
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: MagicMock(json=lambda: payload))
+    assert [job.title for job in HackerNewsHiringSource().fetch()] == expected
+
+
+def test_workingnomads_keeps_non_tech_offers_for_the_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    _save_prefs("target_roles: [Diseñador gráfico]\n")
+    items = [
+        {"title": title, "category_name": "Design", "company_name": "Acme", "url": f"https://example.com/{i}"}
+        for i, title in enumerate(("Graphic Designer", "Copywriter"))
+    ]
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: MagicMock(json=lambda: items))
+    assert [job.title for job in WorkingNomadsSource().fetch()] == ["Graphic Designer"]

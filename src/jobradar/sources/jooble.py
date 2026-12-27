@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 
 from jobradar.config import get_settings
+from jobradar.profile.preferences import load_preferences, search_queries
 from jobradar.sources.base import (
     JobSource,
     RateLimiter,
@@ -21,13 +22,6 @@ class JoobleSource(JobSource):
 
     name = "jooble"
     BASE_URL = "https://jooble.org/api"
-    QUERIES: tuple[dict[str, str | int], ...] = (
-        {"keywords": "AI Engineer LLM Python", "location": "Spain", "ResultOnPage": 30, "page": 1},
-        {"keywords": "AI Engineer Python", "location": "Valencia", "ResultOnPage": 20, "page": 1},
-        {"keywords": "AI Agents RAG MCP Python", "location": "Remote", "ResultOnPage": 20, "page": 1},
-        {"keywords": "Power Platform Copilot Studio Azure AI", "location": "Spain", "ResultOnPage": 25, "page": 1},
-        {"keywords": "n8n AI Automation Agents", "location": "Remote", "ResultOnPage": 20, "page": 1},
-    )
 
     def __init__(self) -> None:
         self._limiter = RateLimiter(0.4)
@@ -45,7 +39,11 @@ class JoobleSource(JobSource):
         self.last_errors = []
         last_exc: httpx.HTTPError | None = None
 
-        for body in self.QUERIES:
+        # La cuota gratuita es pequeña: 5 consultas como máximo
+        places = [(term, city or "Spain") for term, city in search_queries(load_preferences(), 4)]
+        places += [(places[0][0], "Remote")] if places else []
+        for keywords, place in places:
+            body: dict[str, str | int] = {"keywords": keywords, "location": place, "ResultOnPage": 30, "page": 1}
             self._limiter.wait()
             try:
                 resp = httpx.post(

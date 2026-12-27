@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 
 from jobradar.config import get_settings
+from jobradar.profile.preferences import load_preferences, search_queries
 from jobradar.sources.base import (
     JobSource,
     RateLimiter,
@@ -22,11 +23,6 @@ class JSearchSource(JobSource):
     name = "jsearch"
     API_URL = "https://jsearch.p.rapidapi.com/search-v2"
     API_HOST = "jsearch.p.rapidapi.com"
-    QUERIES: tuple[dict[str, str | int], ...] = (
-        {"query": "AI Engineer OR LLM Engineer OR MCP Spain", "country": "es", "date_posted": "month", "num_pages": 1},
-        {"query": "AI Engineer OR AI Agents Valencia", "country": "es", "date_posted": "month", "num_pages": 1},
-        {"query": "Copilot Studio OR Power Platform OR n8n OR Azure AI Spain", "country": "es", "date_posted": "month", "num_pages": 1},
-    )
 
     def __init__(self) -> None:
         self.last_errors: list[str] = []
@@ -49,7 +45,10 @@ class JSearchSource(JobSource):
         self.last_errors = []
         last_exc: httpx.HTTPError | None = None
 
-        for params in self.QUERIES:
+        for term, city in search_queries(load_preferences(), 3):
+            params: dict[str, str | int] = {
+                "query": f"{term} {city or 'Spain'}", "country": "es", "date_posted": "month", "num_pages": 1,
+            }
             self._limiter.wait()
             try:
                 resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=20.0)

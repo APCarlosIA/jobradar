@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 
+from jobradar.profile.preferences import load_preferences, search_terms
 from jobradar.sources.base import (
     JobSource,
     RateLimiter,
@@ -15,15 +16,13 @@ from jobradar.sources.base import (
 
 
 class JobicySource(JobSource):
-    """Obtiene ofertas tech remotas (Europa, España y globales de IA) desde Jobicy."""
+    """Obtiene ofertas tech remotas (Europa, España y por puesto) desde Jobicy."""
 
     name = "jobicy"
     API_URL = "https://jobicy.com/api/v2/remote-jobs"
-    QUERIES: tuple[dict[str, str | int], ...] = (
+    GEO_QUERIES: tuple[dict[str, str | int], ...] = (
         {"count": 50, "geo": "europe"},
         {"count": 50, "geo": "spain"},
-        {"count": 50, "tag": "ai"},
-        {"count": 50, "tag": "python"},
     )
 
     def __init__(self) -> None:
@@ -36,7 +35,8 @@ class JobicySource(JobSource):
         self.last_errors = []
         last_exc: httpx.HTTPError | None = None
 
-        for params in self.QUERIES:
+        tags = [{"count": 50, "tag": term} for term in search_terms(load_preferences(), 2)]
+        for params in (*self.GEO_QUERIES, *tags):
             self._limiter.wait()
             try:
                 resp = httpx.get(
