@@ -154,6 +154,8 @@ OTHER_SPAIN_CITIES_RE = re.compile(
     flags=re.IGNORECASE,
 )
 EU_LOC_RE = re.compile(r"\b(?:eu|europe|europa|european|emea|european union|cet|cest)\b", flags=re.IGNORECASE)
+# Solo para ubicaciones: en un título, UE suele ser Unreal Engine
+UE_LOC_RE = re.compile(r"(?<!fuera de la )(?<!fuera de )(?<!\bno[ -])\b(?:ue|uni[oó]n europea)\b", flags=re.IGNORECASE)
 EU_COUNTRIES_RE = re.compile(
     r"\b(?:spain|españa|espana|portugal|france|germany|italy|netherlands|belgium|ireland|"
     r"poland|sweden|denmark|finland|austria|czech|czechia|greece|hungary|romania|bulgaria|"
@@ -354,7 +356,7 @@ def _ai_title_exclusion(title: str, variants: list[_RoleVariant]) -> str | None:
 
 
 def _is_pan_eu_remote(loc_lower: str, title_lower: str) -> bool:
-    if EU_LOC_RE.search(loc_lower):
+    if EU_LOC_RE.search(loc_lower) or UE_LOC_RE.search(loc_lower):
         return True
     eu_countries = {m.lower() for m in EU_COUNTRIES_RE.findall(loc_lower)}
     if len(eu_countries) >= 3:

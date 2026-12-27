@@ -134,6 +134,29 @@ def test_prefilter_accepts_europe_unknown_remote_and_rejects_weak_keyword_noise(
     assert ok_noise is False
 
 
+def test_prefilter_recognizes_ue_in_spanish_only_as_location() -> None:
+    prefs = _ai_prefs()
+    spain_only = _ai_prefs(
+        locations={"allowed_cities": ["Valencia"], "allow_remote_spain": True, "allow_remote_eu": False}
+    )
+    for remote_type in ("remote", "unknown"):
+        for location in ("Remoto UE", "Remoto (UE)", "Unión Europea", "Union Europea"):
+            job = _make_job(location=location, remote_type=remote_type)
+            assert evaluate_prefilter(job, prefs) == (True, None), (location, remote_type)
+            assert evaluate_prefilter(job, spain_only)[0] is False, (location, remote_type)
+
+        for location in (
+            "Fuera de la UE", "Fuera de UE", "Remoto (no UE)", "Fuera de la Unión Europea",
+            "Remoto USA", "Reino Unido", "Venezuela",
+        ):
+            job = _make_job(location=location, remote_type=remote_type)
+            assert evaluate_prefilter(job, prefs)[0] is False, (location, remote_type)
+
+        # En un título, UE suele ser Unreal Engine: no convierte un solo país en remoto europeo
+        unreal = _make_job(title="AI Engineer (UE / Unreal)", location="Germany", remote_type=remote_type)
+        assert evaluate_prefilter(unreal, prefs)[0] is False
+
+
 def test_prefilter_rejects_jobs_older_than_30_days_and_accepts_recent() -> None:
     prefs = _ai_prefs(max_age_days=30)
     now = datetime.now(UTC)
