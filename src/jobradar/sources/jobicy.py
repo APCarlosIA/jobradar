@@ -33,7 +33,7 @@ class JobicySource(JobSource):
         seen_ids: set[str] = set()
         jobs: list[RawJob] = []
         self.last_errors = []
-        last_exc: httpx.HTTPError | None = None
+        last_exc: Exception | None = None
 
         tags = [{"count": 50, "tag": term} for term in search_terms(load_preferences(), 2)]
         for params in (*self.GEO_QUERIES, *tags):
@@ -46,12 +46,12 @@ class JobicySource(JobSource):
                     timeout=15.0,
                 )
                 resp.raise_for_status()
-            except httpx.HTTPError as exc:
+                payload = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:  # ValueError: respondió 200 sin JSON
                 # Una consulta fallida no descarta los resultados de las demás
                 last_exc = exc
                 self.last_errors.append(f"jobicy:{params} ({type(exc).__name__})")
                 continue
-            payload = resp.json()
             items = payload.get("jobs", []) if isinstance(payload, dict) else []
 
             for item in items:

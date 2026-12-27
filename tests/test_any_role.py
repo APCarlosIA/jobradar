@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -227,6 +228,20 @@ def test_salary_bands_need_minimum_and_goal() -> None:
     assert "93-100" not in partial
     assert "Mínimo objetivo: 30000 EUR/año" in partial
     assert "Salario actual: no indicado" in partial
+
+
+@pytest.mark.parametrize("minimum", [1, 2, 3, 1000, 29999, 30000, 45000, 60000])
+@pytest.mark.parametrize("goal", [1, 2, 4, 1200, 30000, 30001, 30002, 45000, 46153, 46155, 55000, 90000])
+def test_salary_bands_are_ordered_without_gaps(minimum: int, goal: int) -> None:
+    prefs = Preferences(salary=SalaryConfig(min_target_gross_eur=minimum, three_year_goal_eur=goal))
+    line = next(ln for ln in _scoring_prompt(prefs, ProfileSummary(profile_hash="h")).splitlines() if "93-100" in ln)
+    below, *middle, above = re.findall(r"(?:<|>=)?\d+(?:-\d+)? EUR(?=:)", line)
+    expected = int(re.search(r"\d+", below).group())
+    for band in middle:
+        start, end = map(int, band.removesuffix(" EUR").split("-"))
+        assert start == expected and end >= start, line
+        expected = end + 1
+    assert above == f">={expected} EUR" and expected == max(minimum, goal), line
 
 
 def test_data_engineer_prompt_without_technologies_has_no_ai_interests(tmp_path: Path) -> None:

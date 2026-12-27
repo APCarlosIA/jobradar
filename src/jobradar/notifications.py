@@ -13,6 +13,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from jobradar.config import get_settings
+from jobradar.fixtures_loader import FIXTURE_SOURCE_PREFIX
 from jobradar.models import Job
 from jobradar.sources.base import sanitize_error_message
 
@@ -34,6 +35,7 @@ def select_top_alert_jobs(
             Job.score_total >= min_score,
             Job.notified_at.is_(None),
             Job.kanban_status != "descartada",
+            Job.source.not_like(f"{FIXTURE_SOURCE_PREFIX}%"),
         )
         .order_by(desc(Job.score_total), desc(Job.fetched_at))
         .limit(max(1, limit))

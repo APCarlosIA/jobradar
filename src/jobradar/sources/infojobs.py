@@ -58,7 +58,7 @@ class InfoJobsSource(JobSource):
         seen: set[str] = set()
         jobs: list[RawJob] = []
         self.last_errors = []
-        last_exc: httpx.HTTPError | None = None
+        last_exc: Exception | None = None
 
         # Sin provincia: la API exige su propia clave y una ciudad cualquiera no lo es
         for term in search_terms(load_preferences(), 4):
@@ -67,12 +67,12 @@ class InfoJobsSource(JobSource):
             try:
                 resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=15.0)
                 resp.raise_for_status()
-            except httpx.HTTPError as exc:
+                payload = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:  # ValueError: respondió 200 sin JSON
                 # Una consulta fallida no descarta los resultados de las demás
                 last_exc = exc
                 self.last_errors.append(f"infojobs:{params.get('q')} ({type(exc).__name__})")
                 continue
-            payload = resp.json()
             offers = payload.get("offers", []) if isinstance(payload, dict) else []
 
             for item in offers:

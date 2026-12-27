@@ -104,6 +104,16 @@ def test_select_top_alert_jobs_filters_verdict_threshold_and_notified(tmp_path) 
                     score_total=88.0,
                     kanban_status="nueva",
                 ),
+                Job(
+                    source="fixture:demo",
+                    dedup_key="a|9|r",
+                    title="Oferta de ejemplo",
+                    company="DemoCo",
+                    scoring_status="scored",
+                    verdict="aplicar",
+                    score_total=99.0,
+                    kanban_status="nueva",
+                ),
             ]
         )
         db.commit()

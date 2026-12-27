@@ -43,7 +43,7 @@ class JSearchSource(JobSource):
         seen: set[str] = set()
         jobs: list[RawJob] = []
         self.last_errors = []
-        last_exc: httpx.HTTPError | None = None
+        last_exc: Exception | None = None
 
         prefs = load_preferences()
         # Solo puestos: en un OR, una tecnología suelta llenaría la página de ofertas ajenas
@@ -57,12 +57,12 @@ class JSearchSource(JobSource):
             try:
                 resp = httpx.get(self.API_URL, params=params, headers=headers, timeout=20.0)
                 resp.raise_for_status()
-            except httpx.HTTPError as exc:
+                payload = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:  # ValueError: respondió 200 sin JSON
                 # Una consulta fallida no descarta los resultados de las demás
                 last_exc = exc
                 self.last_errors.append(f"jsearch:{str(params.get('query'))[:40]} ({type(exc).__name__})")
                 continue
-            payload = resp.json()
             raw_data = payload.get("data") if isinstance(payload, dict) else []
             if isinstance(raw_data, dict):
                 items = raw_data.get("jobs", [])

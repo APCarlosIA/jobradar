@@ -37,7 +37,7 @@ class JoobleSource(JobSource):
         seen: set[str] = set()
         jobs: list[RawJob] = []
         self.last_errors = []
-        last_exc: httpx.HTTPError | None = None
+        last_exc: Exception | None = None
 
         # La cuota gratuita es pequeña: 5 consultas como máximo
         places = [(term, city or "Spain") for term, city in search_queries(load_preferences(), 4)]
@@ -53,12 +53,12 @@ class JoobleSource(JobSource):
                     timeout=15.0,
                 )
                 resp.raise_for_status()
-            except httpx.HTTPError as exc:
+                payload = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:  # ValueError: respondió 200 sin JSON
                 # Una consulta fallida no descarta los resultados de las demás
                 last_exc = exc
                 self.last_errors.append(f"jooble:{body['keywords']} ({type(exc).__name__})")
                 continue
-            payload = resp.json()
             items = payload.get("jobs", []) if isinstance(payload, dict) else []
 
             for item in items:

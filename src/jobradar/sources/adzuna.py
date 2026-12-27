@@ -36,7 +36,7 @@ class AdzunaSource(JobSource):
         seen: set[str] = set()
         jobs: list[RawJob] = []
         self.last_errors = []
-        last_exc: httpx.HTTPError | None = None
+        last_exc: Exception | None = None
 
         for term, city in search_queries(prefs, 5):
             params: dict[str, str | int] = {
@@ -54,12 +54,12 @@ class AdzunaSource(JobSource):
             try:
                 resp = httpx.get(self.BASE_URL, params=params, headers={"User-Agent": USER_AGENT}, timeout=15.0)
                 resp.raise_for_status()
-            except httpx.HTTPError as exc:
+                payload = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:  # ValueError: respondió 200 sin JSON
                 # Una consulta fallida no descarta los resultados de las demás
                 last_exc = exc
                 self.last_errors.append(f"adzuna:{term} ({type(exc).__name__})")
                 continue
-            payload = resp.json()
             results = payload.get("results", []) if isinstance(payload, dict) else []
 
             for item in results:

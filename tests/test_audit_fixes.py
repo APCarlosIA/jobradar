@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import jobradar.db as db_mod
@@ -296,6 +297,58 @@ def test_one_query_429_keeps_other_queries(monkeypatch) -> None:
     monkeypatch.setattr("jobradar.sources.jobicy.httpx.get", fake_get)
     src = JobicySource()
     assert len(src.fetch()) == 3 and len(src.last_errors) == 1
+
+
+_KEYS = {
+    "ADZUNA_APP_ID": "x", "ADZUNA_APP_KEY": "x", "INFOJOBS_CLIENT_ID": "x", "INFOJOBS_CLIENT_SECRET": "x",
+    "JOOBLE_API_KEY": "x", "RAPIDAPI_KEY": "x",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["adzuna", "infojobs", "jobicy", "jooble", "jsearch"])
+def test_query_with_a_page_instead_of_json_keeps_the_others(tmp_path, monkeypatch, name) -> None:
+    import importlib
+
+    import httpx
+
+    from jobradar.ingestion.pipeline import run_ingestion
+
+    for key, value in _KEYS.items():
+        monkeypatch.setenv(key, value)
+    pdir = tmp_path / "roles"
+    pdir.mkdir()
+    (pdir / "preferences.yaml").write_text("target_roles: [Enfermera, Nurse]\nlocations: {country: España, allowed_cities: [Bilbao]}\n")
+    monkeypatch.setenv("PROFILE_DIR", str(pdir))
+    get_settings.cache_clear()
+    module = importlib.import_module(f"jobradar.sources.{name}")
+    source_class = next(c for c in vars(module).values() if getattr(c, "name", None) == name)
+    monkeypatch.setattr("jobradar.sources.base.RateLimiter.wait", lambda self: None)
+    calls = {"n": 0, "ok": True}
+    job = {
+        "id": "1", "title": "Enfermera", "jobTitle": "Enfermera", "job_title": "Enfermera", "author": {"name": "X"},
+        "company": {"display_name": "X"} if name == "adzuna" else "X",
+        "companyName": "X", "employer_name": "X", "link": "https://example.com/1", "redirect_url": "https://example.com/1",
+        "job_apply_link": "https://example.com/1", "url": "https://example.com/1", "job_id": "1",
+    }  # fmt: skip
+
+    def reply(*_args, **_kw):
+        calls["n"] += 1
+        request = httpx.Request("GET", "https://example.com")
+        if calls["ok"] and calls["n"] > 1:
+            return httpx.Response(200, json={k: [job] for k in ("results", "offers", "jobs", "data")}, request=request)
+        return httpx.Response(200, text="<html>Mantenimiento</html>", request=request)
+
+    monkeypatch.setattr(httpx, "get", reply)
+    monkeypatch.setattr(httpx, "post", reply)
+    source = source_class()
+    jobs = source.fetch()
+    assert calls["n"] > 1 and jobs and len(source.last_errors) == 1
+
+    calls["ok"] = False  # si fallan todas, la fuente consta como fallida
+    db_url = f"sqlite:///{tmp_path / 'json.db'}"
+    init_db(db_url)
+    with get_session_factory(db_url)() as db:
+        assert [run.status for run in run_ingestion(db, sources=[source_class()])] == ["error"]
 
 
 def test_failed_telegram_does_not_mark_notified(tmp_path, monkeypatch) -> None:

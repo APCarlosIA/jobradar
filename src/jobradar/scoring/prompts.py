@@ -67,12 +67,18 @@ def build_batch_scoring_messages(
         )
     )
     if prefs.salary.min_target_gross_eur and prefs.salary.three_year_goal_eur:
+        floor = prefs.salary.min_target_gross_eur
+        top = max(floor, prefs.salary.three_year_goal_eur)
+        low = int(floor * 0.8)
+        middle = int(top * 0.65)
+        if middle <= floor:  # meta cercana al mínimo: el 65 % quedaría por debajo de él
+            middle = (floor + top) // 2
+        middle = min(middle, top - 1)
+        bands = [(low, floor - 1, "30-55"), (floor, middle, "65-78"), (middle + 1, top - 1, "80-92")]
         salary_bands = (
-            f"   - <{int(prefs.salary.min_target_gross_eur * 0.8)} EUR: 0-25 | "
-            f"{int(prefs.salary.min_target_gross_eur * 0.8)}-{prefs.salary.min_target_gross_eur - 1} EUR: 30-55 | "
-            f"{prefs.salary.min_target_gross_eur}-{int(prefs.salary.three_year_goal_eur * 0.65)} EUR: 65-78 | "
-            f"{int(prefs.salary.three_year_goal_eur * 0.65) + 1}-{prefs.salary.three_year_goal_eur - 1} EUR: 80-92 | "
-            f">={prefs.salary.three_year_goal_eur} EUR: 93-100.\n"
+            f"   - <{low} EUR: 0-25 | "
+            + "".join(f"{start}-{end} EUR: {points} | " for start, end, points in bands if start <= end)
+            + f">={top} EUR: 93-100.\n"
         )
     else:
         salary_bands = (
