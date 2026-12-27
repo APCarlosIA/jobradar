@@ -17,7 +17,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 import jobradar.db as db_mod
 from jobradar import __main__ as cli
 from jobradar.config import ENV_FILE, Settings, get_settings
-from jobradar.models import ProjectProposal
+from jobradar.models import Job, ProjectProposal
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.providers import get_provider, is_default_configured
 from jobradar.scoring.providers.base import LLMProvider, ProviderError
@@ -746,3 +746,81 @@ def test_ticket_works_on_the_profile_page(client, monkeypatch) -> None:
     reply = client.get(f"/profile?ticket={mint_login_ticket()}", follow_redirects=False)
     assert reply.status_code == 303 and reply.headers["location"] == "/profile"
     assert client.get("/profile").status_code == 200
+
+
+# --- cv.pdf dañado y puntuar sin IA ---------------------------------------------------
+
+
+@pytest.fixture
+def damaged_cv(profile_dir) -> Path:
+    profile_dir.mkdir()
+    (profile_dir / "preferences.yaml").write_text(
+        "target_roles: [Enfermera]\nanonymize: {candidate_name: Ana Prueba}\n", encoding="utf-8"
+    )
+    (profile_dir / "cv.pdf").write_bytes(b"%PDF-roto")
+    return profile_dir
+
+
+def _pending_job() -> int:
+    with db_mod.get_session_factory()() as db:
+        job = Job(source="manual", dedup_key="p|1", title="Enfermera", company="Clínica", scoring_status="pending_score")
+        db.add(job)
+        db.commit()
+        return job.id
+
+
+def _job_state(job_id: int) -> tuple[str, int]:
+    with db_mod.get_session_factory()() as db:
+        job = db.get(Job, job_id)
+        return job.scoring_status, job.score_attempts
+
+
+def test_damaged_cv_shows_a_message_in_every_ai_action(client, damaged_cv, monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    get_settings.cache_clear()
+    job_id = _pending_job()
+    for url, data in (
+        ("/actions/score", {}),
+        (f"/jobs/{job_id}/generate", {"doc_type": "cover_letter"}),
+        (f"/jobs/{job_id}/quick-pack", {}),
+        ("/gaps/projects/generate", {"custom_goal": "practicar"}),
+    ):
+        reply = client.post(url, data=data)
+        assert reply.status_code == 200 and "No se puede leer tu CV en PDF" in reply.text, url
+    assert _job_state(job_id) == ("pending_score", 0)
+
+
+def test_damaged_cv_does_not_complete_the_project(client, damaged_cv) -> None:
+    with db_mod.get_session_factory()() as db:
+        proposal = ProjectProposal(title="Triaje", summary="s", difficulty="basico", provider="x", status="en_curso")
+        db.add(proposal)
+        db.commit()
+        pid = proposal.id
+    reply = client.post(f"/gaps/projects/{pid}/status", data={"status": "completado"})
+    assert reply.status_code == 200 and "No se puede leer tu CV en PDF" in reply.text
+    assert not (damaged_cv / "projects.md").exists()
+    with db_mod.get_session_factory()() as db:
+        assert db.get(ProjectProposal, pid).status == "en_curso"
+
+
+def test_damaged_cv_does_not_stop_the_scheduled_job_or_the_command(client, damaged_cv, monkeypatch, capsys) -> None:
+    from jobradar.web import scheduler
+
+    digests: list = []
+    monkeypatch.setattr(scheduler, "run_ingestion", lambda _db: [])
+    monkeypatch.setattr(scheduler, "has_alert_channel_configured", lambda: True)
+    monkeypatch.setattr(scheduler, "send_daily_digest", lambda _db: digests.append(1) or {"count": 0})
+    scheduler.run_scheduled_refresh()
+    assert digests == [1]
+    assert cli.main(["profile", "build"]) == 1
+    assert "No se puede leer tu CV en PDF" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["", "gemini", "groq", "agy"])
+def test_scoring_without_a_connected_ai_does_not_spend_attempts(client, profile_dir, name) -> None:
+    client.post("/profile", data={**PROFILE, "cv_text": "Triaje"})
+    job_id = _pending_job()
+    for _ in range(3):
+        reply = client.post("/actions/score", data={"provider_name": name})
+        assert "Conecta una IA" in reply.text
+    assert _job_state(job_id) == ("pending_score", 0)

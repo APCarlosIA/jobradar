@@ -11,6 +11,7 @@ from jobradar.db import get_session_factory
 from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.notifications import has_alert_channel_configured, send_daily_digest
 from jobradar.profile.builder import build_profile_summary, has_profile_text
+from jobradar.profile.extractor import UnreadableCvError
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prefilter import run_prefilter_if_needed
 from jobradar.scoring.providers import default_provider_name, get_provider, is_default_configured
@@ -50,10 +51,13 @@ def _run_scheduled_refresh_locked() -> None:
         prefs = load_preferences()
         passed, filtered = run_prefilter_if_needed(db, prefs)
         logger.info("Refresco programado: %s fuentes, %s listas para puntuar, %s filtradas", len(runs), passed, filtered)
-        if has_profile_text() and (provider := get_scheduled_provider()):
-            summary = build_profile_summary()
-            scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
-            logger.info("Scoring programado completado: %s ofertas evaluadas", scored)
+        try:
+            if has_profile_text() and (provider := get_scheduled_provider()):
+                summary = build_profile_summary()
+                scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
+                logger.info("Scoring programado completado: %s ofertas evaluadas", scored)
+        except UnreadableCvError as exc:
+            logger.warning("Scoring programado omitido: %s", exc)
         if has_alert_channel_configured():
             digest = send_daily_digest(db)
             logger.info("Digest programado: %s ofertas notificadas", digest["count"])

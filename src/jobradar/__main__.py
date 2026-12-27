@@ -158,9 +158,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "profile" and args.profile_action == "build":
         from jobradar.profile.builder import build_profile_summary
+        from jobradar.profile.extractor import UnreadableCvError
 
         ensure_data_dir()  # sin init_db: si no, `profile/` crearía la carpeta con permisos abiertos
-        summary = build_profile_summary()
+        try:
+            summary = build_profile_summary()
+        except UnreadableCvError as exc:
+            print(exc)
+            return 1
         print(f"Perfil generado: {len(summary.skills)} skills, seniority={summary.seniority}")
         return 0
     return 1

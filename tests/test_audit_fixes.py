@@ -165,7 +165,7 @@ def test_ats_malformed_json_is_isolated_per_company(monkeypatch) -> None:
 
 
 def test_manual_score_requeues_score_failed_with_zero_attempts(tmp_path, monkeypatch) -> None:
-    with _client(tmp_path, monkeypatch, "retry.db") as client:
+    with _client(tmp_path, monkeypatch, "retry.db", GEMINI_API_KEY="fake") as client:
         with get_session_factory()() as db:
             db.add(_job(1, scoring_status="score_failed", score_attempts=3))
             db.commit()

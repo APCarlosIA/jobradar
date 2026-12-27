@@ -8,6 +8,16 @@ from typing import BinaryIO
 from pypdf import PdfReader
 
 
+class UnreadableCvError(ValueError):
+    """El cv.pdf guardado está dañado o protegido; el mensaje es para la persona."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "No se puede leer tu CV en PDF: está dañado o protegido con contraseña. "
+            "Súbelo otra vez en /profile o pega allí su texto."
+        )
+
+
 def extract_pdf_text(source: Path | BinaryIO) -> str:
     """Extrae texto plano de un PDF usando pypdf."""
     pages = [page.extract_text() or "" for page in PdfReader(source).pages]
@@ -16,12 +26,15 @@ def extract_pdf_text(source: Path | BinaryIO) -> str:
 
 
 def load_raw_profile(profile_dir: Path) -> dict[str, str]:
-    """Carga el contenido textual de CV, LinkedIn y proyectos personales."""
+    """Carga el contenido textual de CV, LinkedIn y proyectos; `UnreadableCvError` si cv.pdf no se puede abrir."""
     cv_text = ""
     pdf_path = profile_dir / "cv.pdf"
     md_path = profile_dir / "cv.md"
     if pdf_path.exists():
-        cv_text = extract_pdf_text(pdf_path)
+        try:
+            cv_text = extract_pdf_text(pdf_path)
+        except Exception:  # noqa: BLE001  pypdf falla de muchas formas con un archivo roto
+            raise UnreadableCvError from None
     elif md_path.exists():
         cv_text = md_path.read_text(encoding="utf-8")
 

@@ -33,7 +33,7 @@ from jobradar.generation.writer import VALID_DOC_TYPES, generate_document
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import KANBAN_STATES, PROJECT_STATUSES, GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
 from jobradar.profile.builder import build_profile_summary, has_profile_text
-from jobradar.profile.extractor import extract_pdf_text
+from jobradar.profile.extractor import UnreadableCvError, extract_pdf_text, load_raw_profile
 from jobradar.profile.preferences import (
     AnonymizeConfig,
     LocationsConfig,
@@ -67,7 +67,11 @@ _NO_PROFILE_MSG = (
 
 def _require_profile_text() -> None:
     """Evita enviar al LLM un perfil vacío o de relleno (veracidad de cartas/CV)."""
-    if not has_profile_text():
+    try:
+        has_text = has_profile_text()
+    except UnreadableCvError as exc:
+        raise ProviderError(str(exc)) from None
+    if not has_text:
         raise ProviderError(_NO_PROFILE_MSG)
 
 
@@ -448,10 +452,11 @@ def action_score(
     provider_name: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
-    if not has_profile_text():
-        return RedirectResponse(url=f"/?msg={quote_plus(_NO_PROFILE_MSG)}", status_code=303)
     try:
+        _require_profile_text()
         provider = get_provider(provider_name)
+        if provider.name not in dict(configured_providers()):  # cada intento fallido acerca a las ofertas a «score_failed»
+            raise ProviderError("Conecta una IA en /ai antes de puntuar: la elegida no está configurada.")
     except ProviderError as exc:
         return RedirectResponse(url=f"/?msg={quote_plus(str(exc))}", status_code=303)
     if not pipeline_lock.acquire(blocking=False):
@@ -777,6 +782,11 @@ def update_project_proposal_status(
     if proposal is None:
         raise HTTPException(status_code=404, detail="Propuesta de proyecto no encontrada")
     if status in PROJECT_STATUSES:
+        if status == "completado":
+            try:
+                load_raw_profile(get_settings().profile_dir)  # antes de guardar nada: completarlo reconstruye el perfil
+            except UnreadableCvError as exc:
+                return RedirectResponse(url=f"/gaps?msg={quote_plus(str(exc))}", status_code=303)
         proposal.status = status
         db.commit()
         if status == "completado":
