@@ -306,7 +306,7 @@ def test_sanitizer_hides_phones_among_other_numbers(text: str) -> None:
     assert not {"612", "345", "678", "699", "111", "222"} & set(out.split())
 
 
-@pytest.mark.parametrize("phone", ["612 34\n56 78", "91 234\n5678", "612 34 56\n78", "0034 612\n345 678", "+34 91 234\n56 78", "+34 91 234 56\n78"])
+@pytest.mark.parametrize("phone", ["612 34\n56 78", "(91) 234\n56 78", "(912) 345\n678", "91 234\n5678", "612 34 56\n78", "0034 612\n345 678", "+34 91 234\n56 78", "+34 91 234 56\n78"])
 @pytest.mark.parametrize("after", ["", " 28013 Madrid", " 2019 2024"])
 def test_sanitizer_hides_whole_phones_split_by_a_pdf(phone: str, after: str) -> None:
     out = sanitize_profile_text(f"Tel. {phone}{after}")
