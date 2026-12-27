@@ -915,6 +915,8 @@ def profile_save(
     first_save = not has_configured_profile(pdir)
 
     def reject(prefs: Preferences, error: str, field: str = "") -> HTMLResponse:
+        if any(upload and upload.filename for upload in (cv_file, linkedin_file)):
+            error += " No se ha guardado nada: vuelve a elegir tus archivos."  # el navegador no los conserva
         ctx = _build_profile_view_context(prefs=prefs, error=error)
         ctx |= {"error_field": field, "cv_md_text": cv_text, "linkedin_text": linkedin_text, "projects_text": projects_text}
         return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)

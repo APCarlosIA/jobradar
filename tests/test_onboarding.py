@@ -241,7 +241,7 @@ def test_ai_page_explains_where_the_profile_goes(client) -> None:
         assert text in html
     assert "<script>" not in html and "style=" not in html and "onclick" not in html
     assert html.count('type="password"') == html.count('autocomplete="off"') == 4
-    assert 'href="/ai"' in client.get("/").text
+    assert "Conectar una IA" in client.get("/").text
 
 
 def test_saved_ai_is_used_without_restart(client) -> None:
@@ -270,6 +270,10 @@ def test_changing_host_removes_the_key_and_says_so(client) -> None:
     assert get_settings().llm_api_key == KEY and "se ha borrado" not in same.text
     moved = client.post("/ai", data={"option": "local", "base_url": LOCAL, "model": "qwen"})
     assert get_settings().llm_api_key == "" and "se ha borrado" in moved.text
+    client.post("/ai", data={**api, "api_key": KEY})
+    other = client.post("/ai", data={**api, "base_url": "https://otra.example.com/v1"})
+    assert get_settings().llm_api_key == "" and "se ha borrado" in other.text
+    assert 'id="ai-test"' in other.text  # el aviso pide pulsar ese botón
 
 
 @pytest.mark.parametrize(
@@ -434,6 +438,7 @@ def test_bad_file_writes_nothing(client, profile_dir, field, name, content, word
     assert reply.status_code == 400
     error = reply.text.split(f'id="{field}-error"')[1].split("</strong>")[0]
     assert words in error
+    assert "vuelve a elegir tus archivos" in reply.text  # el navegador los olvida, también el que estaba bien
     assert _files(profile_dir) == before
 
 
