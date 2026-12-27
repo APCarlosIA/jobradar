@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from itertools import product
 
+import pytest
+
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.models import Job, JobScoreOutput, SubScoresSchema
 from jobradar.profile.builder import ProfileSummary
@@ -774,3 +776,91 @@ def test_recalculate_stored_scores_if_needed_skips_when_weights_unchanged(tmp_pa
         assert calls == 2  # Al cambiar pesos sí recalcula
 
     get_engine(db_url).dispose()
+
+
+class _EchoProvider(LLMProvider):
+    """Puntúa lo que recibe y guarda el tamaño de cada lote."""
+
+    def __init__(self, name: str = "gemini", is_local: bool = False, batch_size: int = 25, on_call=lambda: None) -> None:
+        self.name, self.is_local, self.batch_size, self.on_call = name, is_local, batch_size, on_call
+        self.sizes: list[int] = []
+
+    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+        import re
+
+        self.on_call()
+        ids = re.findall(r'"job_id": (\d+)', prompt)
+        self.sizes.append(len(ids))
+        sub = dict.fromkeys(SubScoresSchema.model_fields, 80)
+        return [
+            JobScoreOutput(job_id=i, score_total=80, subpuntuaciones=sub, veredicto="aplicar", comparacion_actual="Mejor que ahora.")
+            for i in ids
+        ]
+
+    def generate_text(self, prompt: str) -> str:
+        self.on_call()
+        return "# Texto"
+
+
+def _db_with_pending(tmp_path, count: int):
+    db_url = f"sqlite:///{tmp_path / 'pending.db'}"
+    init_db(db_url)
+    db = get_session_factory(db_url)()
+    db.add_all(
+        Job(source="x", dedup_key=f"k{i}", title=f"Puesto {i}", company=f"C{i}", description="d", scoring_status="pending_score")
+        for i in range(count)
+    )
+    db.commit()
+    return db
+
+
+def test_batch_size_comes_from_provider_unless_given(tmp_path) -> None:
+    summary = ProfileSummary(profile_hash="h")
+    with _db_with_pending(tmp_path, 8) as db:
+        provider = _EchoProvider(batch_size=3)
+        score_pending_jobs(db, provider, summary, Preferences(), max_batches=1)
+        score_pending_jobs(db, provider, summary, Preferences(), batch_size=4, max_batches=1)
+        assert provider.sizes == [3, 4]
+
+
+def test_time_limits_new_batches_and_is_the_only_cap_for_local_models(tmp_path, monkeypatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr("jobradar.scoring.scorer.monotonic", lambda: clock[0])
+
+    def tick() -> None:
+        clock[0] += 25
+
+    summary = ProfileSummary(profile_hash="h")
+    with _db_with_pending(tmp_path, 40) as db:
+        local = _EchoProvider("compatible", is_local=True, batch_size=3, on_call=tick)
+        # Empiezan en 0, 25, 50, 75 y 100 s; a los 125 s ya no: más que los 3 lotes de MAX_SCORE_BATCHES
+        assert score_pending_jobs(db, local, summary, Preferences()) == 15
+        remote = _EchoProvider(batch_size=3, on_call=lambda: clock.__setitem__(0, clock[0] + 200))
+        assert score_pending_jobs(db, remote, summary, Preferences()) == 3
+
+
+def test_model_calls_do_not_hold_the_database_write_lock(tmp_path) -> None:
+    import sqlite3
+
+    from jobradar.generation.projects import generate_project_proposals
+    from jobradar.generation.writer import generate_document
+    from jobradar.scoring.providers.base import ProviderError
+
+    writes: list[bool] = []
+
+    def write_from_another_connection() -> None:
+        other = sqlite3.connect(tmp_path / "pending.db", timeout=0)
+        other.execute("BEGIN IMMEDIATE")
+        other.rollback()
+        other.close()
+        writes.append(True)
+
+    summary = ProfileSummary(profile_hash="h")
+    with _db_with_pending(tmp_path, 4) as db:
+        # Un nombre por caso: la fila de uso se inserta de nuevo en cada uno
+        score_pending_jobs(db, _EchoProvider("a", batch_size=2, on_call=write_from_another_connection), summary, Preferences())
+        job = db.query(Job).first()
+        generate_document(db, job, "cover_letter", _EchoProvider("b", on_call=write_from_another_connection), summary)
+        with pytest.raises(ProviderError):  # «# Texto» no es JSON, pero la llamada ya se hizo
+            generate_project_proposals(db, _EchoProvider("c", on_call=write_from_another_connection), summary, custom_goal="x")
+    assert len(writes) == 4

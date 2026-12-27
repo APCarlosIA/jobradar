@@ -88,7 +88,7 @@
       <form method="post" action="/jobs/{{ job.id }}/generate" id="doc-gen-form" class="mt-4 flex flex-wrap gap-3">
         <span class="flex w-full gap-1 sm:w-auto">
           <button type="submit" formaction="/jobs/{{ job.id }}/quick-pack" class="btn grow">Preparar carta y CV</button>
-          <select name="provider_name" aria-label="Proveedor de IA" class="input !w-auto">{{ ui.providers(default_provider) }}</select>
+          {{ ui.provider_select(default_provider) }}
         </span>
         <button type="submit" name="doc_type" value="cover_letter" class="btn">Solo la carta</button>
         <button type="submit" name="doc_type" value="adapted_cv" class="btn">Solo el CV</button>

@@ -15,6 +15,7 @@ from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 from jobradar.models import Job, SourceRun
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
+from jobradar.scoring.providers.openai_compatible import OpenAICompatibleProvider
 from jobradar.web import routes
 from jobradar.web.app import create_app
 from jobradar.web.scheduler import get_scheduled_provider
@@ -36,10 +37,30 @@ def test_fixtures_load_is_idempotent(tmp_path) -> None:
     get_engine(db_url).dispose()
 
 
-def test_scheduler_never_uses_agy_cli_provider() -> None:
-    provider = get_scheduled_provider()
-    assert isinstance(provider, GeminiApiProvider)
-    assert not isinstance(provider, AgyCliProvider)
+def test_scheduler_uses_only_the_chosen_provider(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    get_settings.cache_clear()
+    assert isinstance(get_scheduled_provider(), GeminiApiProvider)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("no se ha elegido este proveedor")
+
+    monkeypatch.setattr(GeminiApiProvider, "__init__", forbidden)
+    monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "compatible")
+    get_settings.cache_clear()
+    assert get_scheduled_provider() is None  # elegido, pero sin configurar
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setenv("LLM_MODEL", "m")
+    get_settings.cache_clear()
+    assert get_scheduled_provider().name == "compatible"
+
+    monkeypatch.setattr(AgyCliProvider, "__init__", forbidden)
+    monkeypatch.setenv("DEFAULT_LLM_PROVIDER", " AGY ")
+    monkeypatch.setenv("AGY_BIN", "sh")  # existe: el motivo es que solo admite uso manual
+    get_settings.cache_clear()
+    caplog.set_level("INFO")
+    assert get_scheduled_provider() is None
+    assert "manual" in caplog.text
 
 
 def test_full_web_flows_with_fixtures(tmp_path, monkeypatch) -> None:
@@ -292,7 +313,7 @@ def test_web_pagination_sort_source_filter_prg_kanban_and_doc_download(tmp_path,
     db_mod._SessionLocal = None
 
 
-def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeypatch) -> None:
+def test_run_scheduled_refresh_scores_with_the_chosen_provider(tmp_path, monkeypatch) -> None:
     db_url = f"sqlite:///{tmp_path / 'sched.db'}"
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
@@ -323,7 +344,7 @@ def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeyp
 
     monkeypatch.setattr("jobradar.ingestion.pipeline.get_default_sources", lambda: [_FakeSource()])
 
-    class _FakeGemini(GeminiApiProvider):
+    class _FakeCompatible(OpenAICompatibleProvider):
         def score_batch(self, prompt: str):
             return [
                 JobScoreOutput(
@@ -344,7 +365,11 @@ def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeyp
                 )
             ]
 
-    monkeypatch.setattr(sched_mod, "get_scheduled_provider", lambda: _FakeGemini(api_key="fake"))
+    monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "compatible")
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setenv("LLM_MODEL", "m")
+    get_settings.cache_clear()
+    monkeypatch.setattr("jobradar.scoring.providers.OpenAICompatibleProvider", _FakeCompatible)
     sched_mod.run_scheduled_refresh()
 
     factory = get_session_factory(db_url)
@@ -352,7 +377,7 @@ def test_run_scheduled_refresh_uses_gemini_only_and_updates_db(tmp_path, monkeyp
         job = db.query(Job).filter_by(company="SchedCo").first()
         assert job is not None
         assert job.scoring_status == "scored"
-        assert job.scored_by_provider == "gemini"
+        assert job.scored_by_provider == "compatible"
 
     get_engine(db_url).dispose()
     db_mod._engine = None
@@ -910,3 +935,94 @@ def test_saving_profile_recalculates_stored_scores(tmp_path, monkeypatch) -> Non
         save(client, salario_vs_actual=90)  # no suma 100: se rechaza y la nota no cambia
         assert score() == 80.0
     get_settings.cache_clear()
+
+
+_AI_POSTS = [
+    ("/actions/score", {}),
+    ("/jobs/1/generate", {"doc_type": "cover_letter"}),
+    ("/jobs/1/quick-pack", {}),
+    ("/gaps/projects/generate", {"custom_goal": "practicar"}),
+]
+
+
+def _ai_client(tmp_path, monkeypatch, **env: str) -> TestClient:
+    for key, value in {"DATABASE_URL": f"sqlite:///{tmp_path / 'ai.db'}", **env}.items():
+        monkeypatch.setenv(key, value)
+    get_settings.cache_clear()
+    monkeypatch.setattr(db_mod, "_engine", None)
+    monkeypatch.setattr(db_mod, "_SessionLocal", None)
+    return TestClient(create_app())
+
+
+def test_ai_actions_without_provider_name_use_the_configured_one(tmp_path, monkeypatch) -> None:
+    calls: list[str] = []
+
+    class _Fake(OpenAICompatibleProvider):
+        def _complete(self, prompt: str, system_instruction: str | None = None) -> str:
+            calls.append(self.name)
+            return "[]"
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("Gemini no es el elegido")
+
+    monkeypatch.setattr("jobradar.scoring.providers.OpenAICompatibleProvider", _Fake)
+    monkeypatch.setattr(GeminiApiProvider, "__init__", forbidden)
+    env = {
+        "DEFAULT_LLM_PROVIDER": "compatible",
+        "LLM_BASE_URL": "http://127.0.0.1:11434/v1",
+        "LLM_MODEL": "m",
+        "GEMINI_API_KEY": "fake",
+    }
+    with _ai_client(tmp_path, monkeypatch, **env) as client:
+        with get_session_factory()() as db:
+            job = db.get(Job, 1)
+            job.scoring_status, job.score_hash = "pending_score", None
+            db.commit()
+        monkeypatch.setattr(routes, "run_prefilter_if_needed", lambda *_a: None)
+        for url, data in _AI_POSTS:
+            calls.clear()
+            assert client.post(url, data=data).status_code == 200, url
+            assert calls and set(calls) == {"compatible"}, url
+
+
+def test_ai_actions_show_unknown_or_unconfigured_provider(tmp_path, monkeypatch) -> None:
+    from jobradar.web.refresh_manager import pipeline_lock
+
+    # El elegido está a medias y hay otra clave guardada: no se puede usar en su lugar
+    env = {"DEFAULT_LLM_PROVIDER": "compatible", "GEMINI_API_KEY": "fake"}
+    with _ai_client(tmp_path, monkeypatch, **env) as client:
+        for url, data in _AI_POSTS:
+            unknown = client.post(url, data={**data, "provider_name": "desconocido"})
+            assert unknown.status_code == 200 and "IA desconocida" in unknown.text, url
+            unset = client.post(url, data=data)
+            assert unset.status_code == 200 and "LLM_BASE_URL" in unset.text, url
+            assert not pipeline_lock.locked()
+
+
+def _options(html: str) -> list[tuple[str, bool]]:
+    import re
+
+    select_html = re.search(r'<select name="provider_name".*?</select>', html, flags=re.DOTALL)
+    found = re.findall(r'<option value="([^"]*)"([^>]*)>', select_html.group()) if select_html else []
+    return [(value, "selected" in attrs) for value, attrs in found]
+
+
+def test_dropdowns_offer_only_configured_providers(tmp_path, monkeypatch) -> None:
+    pages = ("/", "/jobs/1", "/gaps")
+    with _ai_client(tmp_path, monkeypatch) as client:
+        for page in pages:
+            text = client.get(page).text
+            assert "No hay ninguna IA conectada" in text and 'name="provider_name"' not in text
+
+        monkeypatch.setenv("GEMINI_API_KEY", "fake")
+        monkeypatch.setenv("GROQ_API_KEY", "fake")
+        monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "Groq")
+        get_settings.cache_clear()
+        for page in pages:
+            assert _options(client.get(page).text) == [("gemini", False), ("groq", True)]
+
+        # Con el elegido sin conectar, el navegador marcaría la primera opción: otra IA recibiría el CV
+        monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "compatible")
+        get_settings.cache_clear()
+        for page in (*pages, "/jobs/1?provider=desconocido"):
+            assert _options(client.get(page).text) == [("", True), ("gemini", False), ("groq", False)]

@@ -12,6 +12,7 @@ from jobradar.scoring.providers.base import (
     LLMProvider,
     ProviderError,
     QuotaExhaustedError,
+    describe_sdk_error,
     extract_json_array,
 )
 
@@ -74,7 +75,6 @@ class GeminiApiProvider(LLMProvider):
         if max_output_tokens is not None:
             config["max_output_tokens"] = max_output_tokens
 
-        last_exc: Exception | None = None
         for attempt in range(3):
             try:
                 self._last_call = time.monotonic()
@@ -90,15 +90,14 @@ class GeminiApiProvider(LLMProvider):
                 self.last_usage = (in_tok, cand_tok + thought_tok)
                 return str(getattr(resp, "text", "") or "")
             except Exception as exc:  # noqa: BLE001
-                last_exc = exc
                 msg = str(exc).lower()
                 if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
                     if attempt < 2:
                         time.sleep(2 ** (attempt + 1))
                         continue
-                    raise QuotaExhaustedError(f"Cuota de Gemini agotada: {exc}") from exc
-                raise ProviderError(f"Error en Gemini API: {exc}") from exc
-        raise ProviderError(f"Error en Gemini API: {last_exc}")
+                    raise QuotaExhaustedError(f"Cuota de Gemini agotada ({describe_sdk_error(exc)}).") from None
+                raise ProviderError(f"Error en Gemini API ({describe_sdk_error(exc)}).") from None
+        raise ProviderError("Error en Gemini API.")
 
     def score_batch(
         self,

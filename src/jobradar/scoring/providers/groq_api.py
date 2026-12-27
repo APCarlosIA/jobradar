@@ -11,6 +11,7 @@ from jobradar.scoring.providers.base import (
     LLMProvider,
     ProviderError,
     QuotaExhaustedError,
+    describe_sdk_error,
     extract_json_array,
 )
 
@@ -71,8 +72,8 @@ class GroqProvider(LLMProvider):
         except Exception as exc:  # noqa: BLE001
             msg = str(exc).lower()
             if "429" in msg or "rate" in msg or "quota" in msg:
-                raise QuotaExhaustedError(f"Cuota de Groq agotada: {exc}") from exc
-            raise ProviderError(f"Error en Groq API: {exc}") from exc
+                raise QuotaExhaustedError(f"Cuota de Groq agotada ({describe_sdk_error(exc)}).") from None
+            raise ProviderError(f"Error en Groq API ({describe_sdk_error(exc)}).") from None
 
     def score_batch(
         self,

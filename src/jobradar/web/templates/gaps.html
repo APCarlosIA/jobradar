@@ -56,7 +56,7 @@
         </select>
       </label>
       <label class="field"><span>Proveedor de IA</span>
-        <select name="provider_name" class="input">{{ ui.providers(default_provider, '') }}</select>
+        {{ ui.provider_select(default_provider, '', 'input') }}
       </label>
     </div>
     <button type="submit" id="project-gen-btn" class="btn btn-main w-full">Proponer proyectos</button>

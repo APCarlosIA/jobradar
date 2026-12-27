@@ -75,7 +75,7 @@ class AgyCliProvider(LLMProvider):
                     "Cuota de `agy` agotada. Deteniendo ejecución sin reintentos.",
                     reset_info=reset_info,
                 )
-            raise ProviderError(f"`agy` falló (código {proc.returncode}): {combined_err[:300]}")
+            raise ProviderError(f"`agy` falló (código {proc.returncode}): {(proc.stderr or '').strip()[:300]}")
 
         raw_out = (proc.stdout or "").strip()
         if not raw_out and any(p in (proc.stderr or "").lower() for p in QUOTA_PATTERNS):

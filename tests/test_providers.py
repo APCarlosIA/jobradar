@@ -8,12 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from jobradar.config import get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.models import Job
 from jobradar.profile.builder import ProfileSummary
 from jobradar.profile.preferences import Preferences
+from jobradar.scoring.providers import configured_providers, get_provider, is_default_configured
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
-from jobradar.scoring.providers.base import QuotaExhaustedError
+from jobradar.scoring.providers.base import ProviderError, QuotaExhaustedError
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.scoring.providers.groq_api import GroqProvider
 from jobradar.scoring.scorer import score_pending_jobs
@@ -347,3 +349,105 @@ def test_agy_cli_combines_system_instruction_with_user_prompt(monkeypatch) -> No
     assert "SYSTEM_GUARD" in captured_input["value"]
     assert "USER_BODY" in captured_input["value"]
     assert all("SYSTEM_GUARD" not in arg and "USER_BODY" not in arg for arg in captured_cmd)
+
+
+def _configure(monkeypatch, **env: str) -> None:
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("name", ["desconocido", "gemini2", "sk-pegada-por-error"])
+def test_unknown_provider_is_an_error_and_never_gemini(monkeypatch, name) -> None:
+    _configure(monkeypatch, GEMINI_API_KEY="fake")
+    with pytest.raises(ProviderError) as info:
+        get_provider(name)
+    assert name not in str(info.value)
+    _configure(monkeypatch, DEFAULT_LLM_PROVIDER=name)
+    with pytest.raises(ProviderError):
+        get_provider("")
+    assert not is_default_configured()
+
+
+def test_blank_default_is_an_error_and_not_gemini(monkeypatch) -> None:
+    _configure(monkeypatch, DEFAULT_LLM_PROVIDER=" ", GEMINI_API_KEY="fake")
+    with pytest.raises(ProviderError):
+        get_provider()
+    assert not is_default_configured()
+
+
+def test_empty_name_uses_the_configured_provider(monkeypatch) -> None:
+    _configure(
+        monkeypatch,
+        DEFAULT_LLM_PROVIDER=" Compatible ",
+        LLM_BASE_URL="http://localhost:1234/v1",
+        LLM_MODEL="m",
+        GEMINI_API_KEY="fake",
+    )
+    assert get_provider("").name == get_provider(None).name == "compatible"
+    assert is_default_configured()
+    assert configured_providers() == [("gemini", "Gemini"), ("compatible", "Modelo local")]
+
+
+def test_configured_providers_lists_only_what_is_ready(monkeypatch, tmp_path) -> None:
+    get_settings.cache_clear()
+    assert configured_providers() == [] and not is_default_configured()
+
+    _configure(monkeypatch, LLM_BASE_URL="http://api.example.com/v1", LLM_MODEL="m")  # http remoto: no vale
+    assert configured_providers() == []
+
+    agy = tmp_path / "agy"
+    agy.write_text("#!/bin/sh\n")
+    agy.chmod(0o755)
+    _configure(monkeypatch, AGY_BIN=str(agy), LLM_BASE_URL="https://api.example.com/v1", GROQ_API_KEY="fake")
+    assert configured_providers() == [("groq", "Groq"), ("agy", "Agy"), ("compatible", "API compatible")]
+    assert not is_default_configured()  # el elegido es Gemini, sin clave
+    _configure(monkeypatch, DEFAULT_LLM_PROVIDER="agy")
+    assert is_default_configured()
+    _configure(monkeypatch, AGY_BIN="agy-no-instalado")
+    assert not is_default_configured()
+
+
+def _failing_gemini(exc: Exception) -> GeminiApiProvider:
+    def generate_content(**_kwargs):
+        raise exc
+
+    return GeminiApiProvider(api_key="clave-ficticia", client=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content)))
+
+
+def _failing_groq(exc: Exception) -> GroqProvider:
+    def create(**_kwargs):
+        raise exc
+
+    completions = SimpleNamespace(create=create)
+    return GroqProvider(api_key="clave-ficticia", client=SimpleNamespace(chat=SimpleNamespace(completions=completions)))
+
+
+@pytest.mark.parametrize("build", [_failing_gemini, _failing_groq])
+@pytest.mark.parametrize("text", ["clave-ficticia no válida", "429 quota clave-ficticia"])
+def test_sdk_errors_do_not_show_the_key(monkeypatch, build, text) -> None:
+    monkeypatch.setattr("jobradar.scoring.providers.gemini_api.time.sleep", lambda _s: None)
+    exc = RuntimeError(text)
+    exc.status_code = 418
+    with pytest.raises(ProviderError) as info:
+        build(exc).check_connection()
+    assert "clave-ficticia" not in str(info.value) and "418" in str(info.value)
+
+
+def test_check_connection_wraps_any_error_and_empty_reply(monkeypatch) -> None:
+    provider = AgyCliProvider(agy_bin="agy")
+
+    def fake_run(_cmd, **_kwargs):
+        raise PermissionError("detalle interno")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ProviderError) as info:
+        provider.check_connection()
+    assert "detalle interno" not in str(info.value)
+
+    out = SimpleNamespace(returncode=0, stdout=json.dumps({"result": ""}), stderr="")
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: out)
+    with pytest.raises(ProviderError):
+        provider.check_connection()
+    out.stdout = json.dumps({"result": "OK"})
+    provider.check_connection()

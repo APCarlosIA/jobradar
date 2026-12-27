@@ -39,7 +39,7 @@ from jobradar.profile.preferences import (
     save_preferences,
 )
 from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
-from jobradar.scoring.providers import get_provider
+from jobradar.scoring.providers import default_provider_name, get_provider
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import (
     explain_weighted_score,
@@ -259,7 +259,6 @@ def _baremo_context(jobs: list[Job]) -> dict:
 
 
 def _get_status_context(db: Session) -> dict:
-    settings = get_settings()
     # Último resultado de cada fuente en la última búsqueda: ni fallos ya resueltos ni fuentes desactivadas
     latest_runs = select(func.max(SourceRun.id)).group_by(SourceRun.source_name)
     runs = db.scalars(select(SourceRun).where(SourceRun.id.in_(latest_runs)).order_by(desc(SourceRun.id))).all()
@@ -276,7 +275,7 @@ def _get_status_context(db: Session) -> dict:
         "pending_count": pending_count,
         "sources_list": sources_list,
         "kanban_states": KANBAN_STATES,
-        "default_provider": settings.default_llm_provider,
+        "default_provider": default_provider_name(),
         "refresh_state": refresh_manager.get_state(),
         "needs_onboarding": not has_configured_profile(),
     }
@@ -438,11 +437,15 @@ def action_refresh_status(request: Request) -> HTMLResponse:
 
 @router.post("/actions/score")
 def action_score(
-    provider_name: str = Form("gemini"),
+    provider_name: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not has_profile_text():
         return RedirectResponse(url=f"/?msg={quote_plus(_NO_PROFILE_MSG)}", status_code=303)
+    try:
+        provider = get_provider(provider_name)
+    except ProviderError as exc:
+        return RedirectResponse(url=f"/?msg={quote_plus(str(exc))}", status_code=303)
     if not pipeline_lock.acquire(blocking=False):
         return RedirectResponse(url=f"/?msg={quote_plus('Hay un refresco en curso; espera a que termine.')}", status_code=303)
     try:
@@ -455,7 +458,6 @@ def action_score(
         run_prefilter_if_needed(db, prefs)
         recalculate_stored_scores_if_needed(db, prefs)
         summary = build_profile_summary()
-        provider = get_provider(provider_name)
         scored = score_pending_jobs(db, provider=provider, summary=summary, prefs=prefs)
     finally:
         pipeline_lock.release()
@@ -495,7 +497,6 @@ def job_detail(
             select(GeneratedDoc).where(GeneratedDoc.job_id == job_id).order_by(desc(GeneratedDoc.id))
         ).all()
     )
-    settings = get_settings()
     return request.app.state.templates.TemplateResponse(
         request,
         "job_detail.html",
@@ -503,7 +504,7 @@ def job_detail(
             "job": job,
             "docs": docs,
             "kanban_states": KANBAN_STATES,
-            "default_provider": provider or settings.default_llm_provider,
+            "default_provider": provider or default_provider_name(),
             "banner_message": msg or None,
             "gen_error": err or None,
             **_baremo_context([job]),
@@ -551,7 +552,7 @@ def update_job_status(
 def generate_job_doc(
     job_id: int,
     doc_type: str = Form(...),
-    provider_name: str = Form("gemini"),
+    provider_name: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     job = db.get(Job, job_id)
@@ -580,7 +581,7 @@ def generate_job_doc(
 @router.post("/jobs/{job_id}/quick-pack")
 def generate_quick_apply_pack(
     job_id: int,
-    provider_name: str = Form("gemini"),
+    provider_name: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     """Modo 'Aplica en 5 min': genera carta + CV adaptado en 1 clic sin duplicar los ya existentes."""
@@ -701,7 +702,6 @@ def _build_gaps_context(
         for p in all_proposals
     }
 
-    settings = get_settings()
     return {
         "ranked_gaps": ranked,
         "analyzed_jobs": len(top_jobs),
@@ -710,7 +710,7 @@ def _build_gaps_context(
         "proposal_impact_counts": impact_counts,
         "project_statuses": PROJECT_STATUSES,
         "status_filter": status_clean,
-        "default_provider": selected_provider or settings.default_llm_provider,
+        "default_provider": selected_provider or default_provider_name(),
         "banner_message": msg or None,
         "gen_error": gen_error,
     }
@@ -730,7 +730,7 @@ def gaps_view(
 @router.post("/gaps/projects/generate", response_model=None)
 def generate_gap_projects(
     request: Request,
-    provider_name: str = Form("gemini"),
+    provider_name: str = Form(""),
     count: int = Form(3),
     focus_skills: list[str] = Form(default=[]),
     custom_goal: str = Form(""),

@@ -17,9 +17,7 @@
     </form>
     <form method="post" action="/actions/score" class="flex grow gap-1 sm:grow-0" data-loading-text="Puntuando con IA…">
       <button type="submit" class="btn btn-main grow">Puntuar pendientes{% if pending_count %} ({{ pending_count }}){% endif %}</button>
-      <select name="provider_name" aria-label="Proveedor de IA" class="input !w-auto">
-        {{ ui.providers(default_provider) }}
-      </select>
+      {{ ui.provider_select(default_provider) }}
     </form>
   </div>
 </div>

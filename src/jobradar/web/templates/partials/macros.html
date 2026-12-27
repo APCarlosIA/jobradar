@@ -1,7 +1,14 @@
-{% macro providers(selected, prefix='con ') %}
-{% for value, label in [('gemini', 'Gemini'), ('agy', 'Agy'), ('groq', 'Groq')] %}
-<option value="{{ value }}" {% if selected == value %}selected{% endif %}>{{ prefix }}{{ label }}</option>
-{% endfor %}
+{% macro provider_select(selected, prefix='con ', classes='input !w-auto') %}
+{% set options = configured_providers() %}
+{% if options %}
+<select name="provider_name" aria-label="Proveedor de IA" class="{{ classes }}">
+  {# Sin esta opción el navegador marcaría la primera y otra IA recibiría el perfil #}
+  {% if selected not in options | map(attribute=0) %}<option value="" selected>IA elegida, sin conectar</option>{% endif %}
+  {% for value, label in options %}
+  <option value="{{ value }}" {% if selected == value %}selected{% endif %}>{{ prefix }}{{ label }}</option>
+  {% endfor %}
+</select>
+{% else %}<span class="py-2 text-soft">No hay ninguna IA conectada.</span>{% endif %}
 {% endmacro %}
 
 {% macro bar(pct) %}<svg class="bar" aria-hidden="true"><rect class="rest" width="100%" height="100%" /><rect class="got" width="{{ pct }}%" height="100%" /></svg>{% endmacro %}

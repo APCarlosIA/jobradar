@@ -27,33 +27,52 @@ class QuotaExhaustedError(ProviderError):
         self.reset_info = reset_info
 
 
-def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
-    """Extrae y valida un array JSON de `JobScoreOutput` desde la respuesta del modelo."""
+def describe_sdk_error(exc: Exception) -> str:
+    """Código HTTP o tipo del error: el texto de un SDK puede traer la clave, el prompt o la respuesta entera."""
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    return f"código {code}" if isinstance(code, int) else type(exc).__name__
+
+
+def describe_validation_error(exc: ValidationError) -> str:
+    """Campos inválidos sin sus valores, que pueden repetir datos del perfil."""
+    return ", ".join(f"{'.'.join(map(str, e['loc'])) or 'elemento'} ({e['type']})" for e in exc.errors())
+
+
+def parse_json_list(raw_text: str) -> list:
+    """Lee la lista JSON de una respuesta, aunque venga en un bloque de código, con texto o dentro de un objeto."""
     cleaned = (raw_text or "").strip()
-    fence_match = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", cleaned, flags=re.DOTALL)
+    fence_match = re.search(r"```(?:json)?\s*([\[{].*?[\]}])\s*```", cleaned, flags=re.DOTALL)
     if fence_match:
         cleaned = fence_match.group(1)
-    elif not cleaned.startswith("["):
-        arr_match = re.search(r"(\[.*\])", cleaned, flags=re.DOTALL)
-        if arr_match:
-            cleaned = arr_match.group(1)
-
     try:
         data = json.loads(cleaned)
-    except json.JSONDecodeError as exc:
-        raise ProviderError(f"Respuesta JSON inválida del proveedor LLM: {exc}") from exc
+    except json.JSONDecodeError:
+        arr_match = re.search(r"\[.*\]", cleaned, flags=re.DOTALL)
+        try:
+            data = json.loads(arr_match.group(0) if arr_match else cleaned)
+        except json.JSONDecodeError as exc:
+            raise ProviderError(f"Respuesta JSON inválida del proveedor LLM: {exc}") from None
 
+    if isinstance(data, dict):
+        # {"results": [...]} o, si solo se pidió un elemento, el propio elemento suelto
+        lists = (v for v in data.values() if isinstance(v, list) and v and all(isinstance(i, dict) for i in v))
+        data = next(lists, [data])
     if not isinstance(data, list):
         raise ProviderError("Respuesta JSON inválida del proveedor LLM: se esperaba un array JSON.")
+    return data
 
+
+def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
+    """Extrae y valida un array JSON de `JobScoreOutput` desde la respuesta del modelo."""
+    data = parse_json_list(raw_text)
     valid: list[JobScoreOutput] = []
     errors: list[str] = []
     for idx, item in enumerate(data):
         try:
             valid.append(JobScoreOutput.model_validate(item))
         except ValidationError as exc:
-            logger.warning("Elemento %s del lote LLM descartado por esquema inválido: %s", idx, exc)
-            errors.append(str(exc))
+            errors.append(describe_validation_error(exc))
+            logger.warning("Elemento %s del lote LLM descartado por esquema inválido: %s", idx, errors[-1])
 
     if data and not valid:
         raise ProviderError(f"Respuesta JSON inválida del proveedor LLM: {errors[0]}")
@@ -99,11 +118,13 @@ def call_generate_text(
 
 
 class LLMProvider(ABC):
-    """Contrato común para `AgyCliProvider`, `GeminiApiProvider` y `GroqProvider`."""
+    """Contrato común de todos los proveedores."""
 
     name: str = "base"
     supports_system_instruction: bool = False
     last_usage: tuple[int, int] = (0, 0)
+    batch_size: int = 25
+    is_local: bool = False
 
     @abstractmethod
     def score_batch(self, prompt: str) -> list[JobScoreOutput]:
@@ -112,3 +133,14 @@ class LLMProvider(ABC):
     @abstractmethod
     def generate_text(self, prompt: str) -> str:
         """Genera texto Markdown (carta de presentación o CV adaptado)."""
+
+    def check_connection(self) -> None:
+        """Hace una llamada corta real; lanza `ProviderError` con un mensaje para la persona."""
+        try:
+            reply = self.generate_text("Responde solo con la palabra OK.")
+        except ProviderError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(f"No se pudo usar la IA ({type(exc).__name__}).") from None
+        if not reply.strip():
+            raise ProviderError("La IA devolvió una respuesta vacía.")

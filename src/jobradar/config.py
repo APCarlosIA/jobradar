@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
 
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+
     auto_refresh_enabled: bool = False
     auto_refresh_hours: int = 6
 

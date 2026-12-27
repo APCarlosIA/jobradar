@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 
 from pydantic import TypeAdapter, ValidationError
@@ -18,6 +17,8 @@ from jobradar.scoring.providers.base import (
     ProviderError,
     QuotaExhaustedError,
     call_generate_text,
+    describe_validation_error,
+    parse_json_list,
 )
 from jobradar.scoring.scorer import get_or_create_usage
 
@@ -223,20 +224,12 @@ def build_project_proposals_messages(
 
 def parse_project_proposals(raw_text: str) -> list[ProjectProposalOutput]:
     """Extrae y valida el array JSON de propuestas de proyectos desde la respuesta del LLM."""
-    cleaned = (raw_text or "").strip()
-    fence_match = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", cleaned, flags=re.DOTALL)
-    if fence_match:
-        cleaned = fence_match.group(1)
-    elif not cleaned.startswith("["):
-        arr_match = re.search(r"(\[.*\])", cleaned, flags=re.DOTALL)
-        if arr_match:
-            cleaned = arr_match.group(1)
-
     try:
-        data = json.loads(cleaned)
-        proposals = _PROPOSAL_LIST_ADAPTER.validate_python(data)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise ProviderError(f"Respuesta JSON inválida al generar proyectos: {exc}") from exc
+        proposals = _PROPOSAL_LIST_ADAPTER.validate_python(parse_json_list(raw_text))
+    except ValidationError as exc:
+        raise ProviderError(
+            f"Respuesta JSON inválida al generar proyectos: {describe_validation_error(exc)}"
+        ) from None
 
     if not proposals:
         raise ProviderError("El proveedor LLM devolvió una lista vacía de propuestas de proyectos.")

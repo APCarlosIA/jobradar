@@ -38,6 +38,7 @@ def _isolate_local_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "anonymize:\n  enabled: true\n  candidate_name: Test Person\n", encoding="utf-8"
     )
     monkeypatch.setenv("INBOX_DIR", str(tmp_path / "inbox"))
+    monkeypatch.setenv("AGY_BIN", "agy-no-instalado")  # el equipo puede tener el binario real
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

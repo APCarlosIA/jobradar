@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, UTC
+from time import monotonic
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
@@ -27,6 +28,7 @@ from jobradar.scoring.providers.base import (
 
 
 MAX_SCORE_ATTEMPTS = 3
+MAX_SCORING_SECONDS = 120
 
 
 def _register_failed_attempt(job: Job) -> None:
@@ -175,6 +177,7 @@ def compute_score_hash(job: Job, summary: ProfileSummary) -> str:
 
 
 def get_or_create_usage(db: Session, provider_name: str) -> LlmUsage:
+    """Fila de uso de hoy, ya confirmada: la llamada al modelo que sigue no debe retener la escritura en SQLite."""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     usage = db.scalar(
         select(LlmUsage)
@@ -184,7 +187,7 @@ def get_or_create_usage(db: Session, provider_name: str) -> LlmUsage:
     if usage is None:
         usage = LlmUsage(provider=provider_name, usage_date=today, requests_count=0, jobs_scored_count=0)
         db.add(usage)
-        db.flush()
+    db.commit()
     return usage
 
 
@@ -193,13 +196,15 @@ def score_pending_jobs(
     provider: LLMProvider,
     summary: ProfileSummary,
     prefs: Preferences,
-    batch_size: int = 25,
+    batch_size: int | None = None,
     max_batches: int | None = None,
 ) -> int:
-    """Puntúa ofertas `pending_score` en lotes de 20-30. Degrada con elegancia si falla cuota.
+    """Puntúa ofertas `pending_score` en lotes del tamaño que admite el proveedor. Degrada con elegancia si falla cuota.
 
-    Para `agy` limita a 1 lote por ejecución manual salvo que se indique explícitamente `max_batches`.
+    No empieza lotes nuevos pasados `MAX_SCORING_SECONDS`. Salvo `max_batches` explícito, `agy` hace 1 lote y un
+    modelo local solo tiene el límite de tiempo: sus lotes son pequeños y no gastan cuota.
     """
+    batch_size = batch_size or provider.batch_size
     candidates = db.scalars(
         select(Job).where(Job.scoring_status == "pending_score").order_by(Job.id)
     ).all()
@@ -219,14 +224,19 @@ def score_pending_jobs(
 
     usage = get_or_create_usage(db, provider.name)
     scored_count = 0
-    if max_batches is None:
+    if max_batches is None and provider.is_local:
+        effective_max_batches = None
+    elif max_batches is None:
         effective_max_batches = 1 if provider.name == "agy" else max(1, get_settings().max_score_batches)
     else:
         effective_max_batches = max_batches
     batches_run = 0
+    started = monotonic()
 
     for idx in range(0, len(to_score), batch_size):
         if effective_max_batches is not None and batches_run >= effective_max_batches:
+            break
+        if batches_run and monotonic() - started >= MAX_SCORING_SECONDS:
             break
         batches_run += 1
         batch = to_score[idx : idx + batch_size]
