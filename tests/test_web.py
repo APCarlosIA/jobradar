@@ -78,18 +78,18 @@ def test_full_web_flows_with_fixtures(tmp_path, monkeypatch) -> None:
 
         r_dash = client.get("/")
         assert r_dash.status_code == 200
-        assert "Bending Spoons" in r_dash.text
+        assert all(name in r_dash.text for name in ("Ferrolumen", "Tejado Azul", "Consultora Inventada"))
 
         # Filtro HTMX parcial
-        r_partial = client.get("/jobs/partial?q=Bending")
+        r_partial = client.get("/jobs/partial?q=Ferrolumen")
         assert r_partial.status_code == 200
-        assert "Bending Spoons" in r_partial.text
-        assert "Typeform" not in r_partial.text
+        assert "Ferrolumen" in r_partial.text
+        assert "Tejado Azul" not in r_partial.text
 
         # Detalle y cambio kanban + notas
         r_detail = client.get("/jobs/1")
         assert r_detail.status_code == 200
-        assert "vLLM" in r_detail.text
+        assert "Airflow" in r_detail.text
 
         r_status = client.post(
             "/jobs/1/status",
@@ -102,7 +102,7 @@ def test_full_web_flows_with_fixtures(tmp_path, monkeypatch) -> None:
         # Vista Gaps
         r_gaps = client.get("/gaps")
         assert r_gaps.status_code == 200
-        assert "vLLM" in r_gaps.text
+        assert "Airflow" in r_gaps.text
 
         # Entrada manual
         r_manual_get = client.get("/manual")
@@ -139,8 +139,8 @@ def test_full_web_flows_with_fixtures(tmp_path, monkeypatch) -> None:
         # Filtro por veredicto funciona en /jobs/partial
         r_verdict = client.get("/jobs/partial?verdict=aplicar")
         assert r_verdict.status_code == 200
-        assert "Bending Spoons" in r_verdict.text
-        assert "Consultora Genérica" not in r_verdict.text
+        assert "Ferrolumen" in r_verdict.text
+        assert "Consultora Inventada" not in r_verdict.text
 
     get_engine(db_url).dispose()
     db_mod._engine = None

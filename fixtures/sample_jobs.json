@@ -1,14 +1,14 @@
 [
   {
     "source": "fixture:greenhouse",
-    "external_id": "bs-ai-eng-01",
-    "canonical_url": "https://jobs.example.com/bending-spoons/applied-ai-engineer",
-    "dedup_key": "bending spoons|applied ai engineer|remote eu",
-    "title": "Applied AI Engineer (Agents & LLM Systems)",
-    "company": "Bending Spoons",
+    "external_id": "ejemplo-01",
+    "canonical_url": "https://jobs.example.com/ferrolumen/data-engineer",
+    "dedup_key": "ferrolumen|data engineer|remote eu",
+    "title": "Data Engineer",
+    "company": "Ferrolumen",
     "location": "Remote (EU)",
     "remote_type": "remote",
-    "description": "Build production AI agents, tool-calling pipelines, MCP integrations, evaluation harnesses and low-latency inference services in Python. Experience with RAG, FastAPI, structured outputs and LLM observability. Bonus: fine-tuning open-weight models (LoRA/vLLM).",
+    "description": "Build and maintain batch and streaming data pipelines in Python and SQL for an energy monitoring product. Data modelling, quality checks, orchestration with Airflow and transformations with dbt. Fully remote within the EU, with a published salary range.",
     "salary_min": 48000,
     "salary_max": 68000,
     "salary_currency": "EUR",
@@ -24,29 +24,29 @@
       "crecimiento_producto": 80
     },
     "reasons": [
-      "Foco 100% en código Python, agentes y sistemas LLM en producción",
-      "Salario muy por encima del mínimo objetivo (48k-68k € vs 20k € de referencia)",
-      "Empresa de producto europeo con fuerte cultura de ingeniería"
+      "Trabajo centrado en construir pipelines con Python y SQL",
+      "Publica el salario: entre 48.000 y 68.000 €",
+      "Remoto en toda la UE y producto propio"
     ],
     "risks": [
-      "Proceso de selección exigente en algoritmos y sistemas",
-      "Piden experiencia previa en inferencia a escala"
+      "El proceso incluye una prueba técnica de diseño de sistemas",
+      "Pide experiencia con datos en tiempo real"
     ],
-    "skills_missing": ["vLLM", "LoRA fine-tuning", "Eval harnesses"],
+    "skills_missing": ["Airflow", "dbt", "Streaming de datos"],
     "verdict": "aplicar",
-    "comparison_sentence": "Salto claro frente a tu puesto actual: pasas de low-code en consultoría a ingeniería pura de agentes en empresa de producto, duplicando con creces tu salario.",
+    "comparison_sentence": "Destaca por el salario publicado, el remoto completo y un trabajo casi todo de ingeniería de datos.",
     "scored_by_provider": "fixture"
   },
   {
     "source": "fixture:lever",
-    "external_id": "typeform-ai-02",
-    "canonical_url": "https://jobs.example.com/typeform/ai-agents-engineer",
-    "dedup_key": "typeform|ai agents engineer|spain remote",
-    "title": "AI Agents Engineer",
-    "company": "Typeform",
+    "external_id": "ejemplo-02",
+    "canonical_url": "https://jobs.example.com/tejado-azul/analytics-engineer",
+    "dedup_key": "tejado azul|analytics engineer|spain remote",
+    "title": "Analytics Engineer",
+    "company": "Tejado Azul",
     "location": "Remote (Spain)",
     "remote_type": "remote",
-    "description": "Design conversational and autonomous AI agents in Python for form generation and workflow automation. Stack: Python, FastAPI, RAG, prompt evaluation, async queues.",
+    "description": "Design data models and internal metrics for a home services platform. Stack: SQL, Python, dbt and a cloud data warehouse. You will work with product and finance teams. Remote within Spain.",
     "salary_min": 38000,
     "salary_max": 50000,
     "salary_currency": "EUR",
@@ -62,29 +62,29 @@
       "crecimiento_producto": 72
     },
     "reasons": [
-      "Rol centrado en agentes conversacionales con Python y FastAPI",
-      "Remoto en España con cultura de producto consolidada",
-      "Tus proyectos con MCP y RAG encajan directamente"
+      "Modelado de datos con SQL y Python a diario",
+      "Remoto en España",
+      "Contacto directo con los equipos de producto y finanzas"
     ],
     "risks": [
-      "Banda salarial estimada (no publicada explícitamente)",
-      "Menor foco en fine-tuning o inferencia propia"
+      "El salario es una estimación: la oferta no lo publica",
+      "Parte del tiempo se dedica a informes, no a ingeniería"
     ],
-    "skills_missing": ["Async queues (Celery/Temporal)", "Prompt evaluation"],
+    "skills_missing": ["dbt", "Diseño de métricas"],
     "verdict": "aplicar",
-    "comparison_sentence": "Mucho mejor que tu puesto actual: mismo foco en automatización pero con Python real, producto propio y remoto completo en España.",
+    "comparison_sentence": "Buen equilibrio entre trabajo técnico y remoto; falta confirmar el salario en la primera llamada.",
     "scored_by_provider": "fixture"
   },
   {
     "source": "fixture:linkedin_email",
-    "external_id": "valencia-ai-03",
-    "canonical_url": "https://jobs.example.com/valencia-tech/junior-ai-engineer",
-    "dedup_key": "valencia tech hub|ai engineer python rag|valencia",
-    "title": "AI Engineer (Python & RAG)",
-    "company": "Valencia Tech Hub",
-    "location": "Valencia, Spain (Hybrid)",
+    "external_id": "ejemplo-03",
+    "canonical_url": "https://jobs.example.com/datos-del-faro/analista-datos",
+    "dedup_key": "datos del faro|analista datos python sql|zaragoza",
+    "title": "Analista de datos (Python y SQL)",
+    "company": "Datos del Faro",
+    "location": "Zaragoza, Spain (Hybrid)",
     "remote_type": "hybrid",
-    "description": "Desarrollo de asistentes internos con Python, RAG sobre documentación corporativa, Azure OpenAI y despliegue de APIs con FastAPI y Docker.",
+    "description": "Análisis de datos de logística con Python y SQL, automatización de informes y mantenimiento de cuadros de mando. Tres días por semana en la oficina de Zaragoza y dos en remoto.",
     "salary_min": 30000,
     "salary_max": 36000,
     "salary_currency": "EUR",
@@ -100,29 +100,29 @@
       "crecimiento_producto": 70
     },
     "reasons": [
-      "Aprovecha tu experiencia en Azure y tus proyectos Python/RAG",
-      "Alcanza tu mínimo salarial objetivo de 30.000 € en Valencia",
-      "Transición directa desde low-code hacia desarrollo Python"
+      "Usa Python y SQL en tareas de análisis y automatización",
+      "Publica el salario: entre 30.000 y 36.000 €",
+      "Equipo pequeño con recorrido hacia ingeniería de datos"
     ],
     "risks": [
-      "Formato híbrido en Valencia (requiere desplazamiento a oficina)",
-      "Techo salarial más cercano a corto plazo"
+      "Tres días por semana en la oficina de Zaragoza",
+      "Buena parte del trabajo son informes periódicos"
     ],
-    "skills_missing": ["Docker en producción", "Pytest avanzado"],
+    "skills_missing": ["Cuadros de mando", "Pruebas automáticas de datos"],
     "verdict": "guardar",
-    "comparison_sentence": "Mejor que tu puesto actual por salario y paso a Python, aunque el formato híbrido limita la flexibilidad.",
+    "comparison_sentence": "Encaja en lo técnico, pero la presencia en oficina y el rango salarial le restan puntos.",
     "scored_by_provider": "fixture"
   },
   {
     "source": "fixture:remoteok",
-    "external_id": "rok-llm-04",
-    "canonical_url": "https://jobs.example.com/remoteok/llm-inference-engineer",
-    "dedup_key": "eu cloud ai|llm inference & fine-tuning engineer|remote eu",
-    "title": "LLM Inference & Fine-Tuning Engineer",
-    "company": "EU Cloud AI",
+    "external_id": "ejemplo-04",
+    "canonical_url": "https://jobs.example.com/nube-de-corcho/data-platform-engineer",
+    "dedup_key": "nube de corcho|data platform engineer|remote eu",
+    "title": "Data Platform Engineer",
+    "company": "Nube de Corcho",
     "location": "Remote (EU)",
     "remote_type": "remote",
-    "description": "Optimize open-weight LLM inference using vLLM, TensorRT-LLM and quantization. Fine-tune domain models with LoRA/QLoRA and build evaluation benchmarks.",
+    "description": "Run the data platform used by several product teams: storage, orchestration, access control and cost monitoring. Python, Docker and infrastructure as code. Remote within the EU.",
     "salary_min": null,
     "salary_max": null,
     "salary_currency": "EUR",
@@ -132,14 +132,14 @@
   },
   {
     "source": "fixture:adzuna",
-    "external_id": "adz-bodyshop-05",
-    "canonical_url": "https://jobs.example.com/consultora-generica/power-platform-dev",
-    "dedup_key": "consultora generica sl|desarrollador power platform|valencia",
-    "title": "Desarrollador Power Platform / Copilot Studio",
-    "company": "Consultora Genérica SL",
-    "location": "Valencia (Presencial)",
+    "external_id": "ejemplo-05",
+    "canonical_url": "https://jobs.example.com/consultora-inventada/tecnico-informes",
+    "dedup_key": "consultora inventada sl|tecnico de informes|sevilla",
+    "title": "Técnico de informes",
+    "company": "Consultora Inventada SL",
+    "location": "Sevilla (Presencial)",
     "remote_type": "onsite",
-    "description": "Proyecto en cliente bancario para mantenimiento de flujos Power Automate y bots Copilot Studio. 100% presencial en oficinas del cliente.",
+    "description": "Mantenimiento de informes y hojas de cálculo para un cliente del sector seguros. Trabajo 100 % presencial en las oficinas del cliente.",
     "salary_min": 22000,
     "salary_max": 25000,
     "salary_currency": "EUR",
@@ -155,17 +155,17 @@
       "crecimiento_producto": 20
     },
     "reasons": [
-      "Encaje directo con tu stack actual de Power Platform",
-      "Apenas mejora salario y sigue siendo 100% low-code",
-      "Presencialidad completa en cliente externo"
+      "Trabajo con datos e informes, sin guardias ni turnos",
+      "Publica el salario: entre 22.000 y 25.000 €"
     ],
     "risks": [
-      "Estancamiento en low-code sin crecimiento hacia Python ni producto",
-      "Salario por debajo de tu mínimo de 30.000 €"
+      "Presencial todos los días en la oficina del cliente",
+      "Tareas repetitivas, con poca programación",
+      "Sin recorrido profesional definido"
     ],
     "skills_missing": [],
     "verdict": "descartar",
-    "comparison_sentence": "Peor o igual que tu puesto actual: más presencialidad y el mismo trabajo low-code sin salto salarial real.",
+    "comparison_sentence": "Queda por debajo del resto: salario menor, sin remoto y poco trabajo de ingeniería.",
     "scored_by_provider": "fixture"
   }
 ]
