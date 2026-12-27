@@ -15,7 +15,7 @@ def _spanish_phone(space: str, gap: str) -> re.Pattern[str]:
     return re.compile(
         rf"(?<![\w+])\(?(?:\+|00{sep})34\)?{sep}[6-9](?:{sep}\d){{8}}(?!\w)"
         # 612 345 678, 612 34 56 78, 91 234 5678 y 91 234 56 78
-        rf"|(?<!\w)(?:34)?(?:[6-9]\d{{2}}{sep}\d{{3}}{sep}\d{{3}}|[6-9]\d{{2}}(?:{sep}\d{{2}}){{3}}"
+        rf"|(?<!\w)(?!\d{{3}}\.000\.000)(?:34)?(?:[6-9]\d{{2}}{sep}\d{{3}}{sep}\d{{3}}|[6-9]\d{{2}}(?:{sep}\d{{2}}){{3}}"
         rf"|[6-9]\d{sep}\d{{3}}{sep}\d{{2}}{sep}\d{{2}}(?!{sep}\d{{2}}(?!\d)))"
         r"(?!\w|[ \t]?(?:€|\$|(?i:euros?|eur|usd|d[oó]lares|pesos)\b))"
     )
@@ -52,28 +52,38 @@ ADDRESS_LINE_RE = re.compile(
 _PARTICLE = r"(?:(?:de|del|la|las|los|el|els|les|do|da|dos|das|i|y)[ \t]+|[dl]['’])"
 # Tipos de vía que también son palabras corrientes («Ronda de financiación 2024»): se exige la forma
 # tipo + nombre + número, y si el tipo es ambiguo, nombre con mayúscula. Un año no cuenta como número.
-# Tampoco una fecha («03/2019», «15 de octubre») ni una cantidad («12 empleados»).
-_NOT_A_NUMBER = (
-    r"(?![\w€%]|[ \t]*(?i:€|%|M€|mill)|[ \t]?[/.–-][ \t]?(?:19|20)\d{2}\b|[ \t]+(?i:de[ \t]+(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)"
-    r"|años|meses|semanas|días|horas|temporadas|turnos|personas|emplead|trabajador|vendedor|client|usuarios|equipos|estrellas|tiendas"
-    r"|locales|proyectos|pedidos|paquetes|servicios))"
+_STREET_NAME = (
+    r"[^\W\d_][\w'’.·-]*(?:[ \t,]+[^\W\d_][\w'’.·-]*){0,5}?[ \t,]*"
+    r"(?i:(?:n[º°.]|n[uú]m(?:ero|\.)?|km\.?)[ \t]*)?"
 )
+_STREET_NUMBER = r"(?!(?:19|20)\d{2}\b)\d{1,4}(?:[ \t]?[A-JL-Za-jl-z](?<![Mm]))?(?![\w€%]|[ \t]*(?i:€|%|M€|mill))"
 ADDRESS_SHAPE_RE = re.compile(
     r"(?m)^.*?(?<!\w)(?:"
-    r"(?i:carrer|passeig|plaça|r[uú]a|av\.(?=[ \t]+del?[ \t]))[ \t]+"
-    r"|(?:(?i:camino|camí|ronda|traves[ií]a|travessera|carretera|ctra\.?|urbanizaci[oó]n|urb\.?|pasaje|passatge|pje\.?|glorieta"
-    r"|alameda|avinguda|avgda\.?|avd\.|pza\.?|plza\.?|pl\.|cl\.|pso\.?|pg\.?|p\.?[º°]\.?|gran v[ií]a|ramblas?)"
+    r"(?i:carrer|passeig|plaça|r[uú]a)[ \t]+"
+    r"|(?i:camino|camí|ronda|traves[ií]a|travessera|carretera|ctra\.?|urbanizaci[oó]n|urb\.?)[ \t]+"
+    rf"(?i:{_PARTICLE})*(?=[^\W\d_a-zà-ÿ])"
+    rf"){_STREET_NAME}(?:(?i:s/n)\b|{_STREET_NUMBER}).*$"
+)
+# Estas vías salen a menudo en la experiencia («Zara Gran Vía 03/2019», «Av. Diagonal, 12 empleados»):
+# su número tampoco puede ser una fecha ni una cantidad.
+_PORTAL = (
+    r"(?!(?:0?[1-9]|1[0-2])[/.–-](?:19|20)\d{2}\b)" + _STREET_NUMBER + r"(?![ \t]+(?i:de[ \t]+(?:enero|febrero|marzo|abril|mayo|junio|julio"
+    r"|agosto|septiembre|octubre|noviembre|diciembre)\b|años|meses|semanas|días|horas|temporadas|turnos|personas|emplead|trabajador"
+    r"|vendedor|client|usuarios|equipos|estrellas|tiendas|locales|proyectos|pedidos|paquetes|servicios))"
+)
+SHORT_STREET_RE = re.compile(
+    r"(?m)^.*?(?<!\w)(?:(?i:av\.)(?=[ \t]+del?[ \t])[ \t]+"
+    r"|(?:(?i:pasaje|passatge|pje\.?|glorieta|alameda|avinguda|avgda\.?|avd\.|pza\.?|plza\.?|pl\.|cl\.|pso\.?|pg\.?|p\.?[º°]\.?"
+    r"|gran v[ií]a|ramblas?)"
     # «AV» también es audiovisual y «vía», una preposición
     r"|[Aa]v\.|Av|AV\.?(?=[ \t]+[^\W\d_a-zà-ÿ]{2})|(?i:v[ií]a)(?=[ \t]+(?i:augusta|laietana|layetana|complutense|carpetana|lusitana|j[uú]lia)))"
     rf"[ \t]+(?i:{_PARTICLE})*(?=[^\W\d_a-zà-ÿ])"
-    r")[^\W\d_][\w'’.·-]*(?:[ \t,]+[^\W\d_][\w'’.·-]*){0,5}?[ \t,]*"
-    r"(?i:(?:n[º°.]|n[uú]m(?:ero|\.)?|km\.?)[ \t]*)?"
-    rf"(?:(?i:s/n)\b|(?!(?:19|20)\d{{2}}\b)\d{{1,4}}(?:[ \t]?[A-JL-Za-jl-z](?<![Mm]))?{_NOT_A_NUMBER}).*$"
+    rf"){_STREET_NAME}(?:(?i:s/n)\b|{_PORTAL}).*$"
 )
 # Vías que se escriben sin más nombre: «Gran Vía 12», «La Rambla, 45»
 NAMELESS_STREET_RE = re.compile(
     r"(?m)^.*?(?<!\w)(?i:gran v[ií]a|ramblas?)[ \t,]+(?i:(?:n[º°.]|n[uú]m(?:ero|\.)?)[ \t]*)?"
-    rf"(?!(?:19|20)\d{{2}}\b)\d{{1,4}}{_NOT_A_NUMBER}.*$"
+    rf"{_PORTAL}.*$"
 )
 # Solo si hay una barra: 9 cifras desde 6-9, o prefijo internacional o 0. No empieza en una fecha.
 SLASH_PHONE_RE = re.compile(
@@ -183,6 +193,7 @@ def sanitize_profile_text(
 
     cleaned = ADDRESS_LINE_RE.sub(_replace_address, cleaned)
     cleaned = ADDRESS_SHAPE_RE.sub(_replace_address, cleaned)
+    cleaned = SHORT_STREET_RE.sub(_replace_address, cleaned)
     cleaned = NAMELESS_STREET_RE.sub(_replace_address, cleaned)
     for pattern in CLEAR_PHONES:
         cleaned = pattern.sub("[TELEFONO_OCULTO]", cleaned)

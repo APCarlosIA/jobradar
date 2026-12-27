@@ -212,6 +212,12 @@ def test_sanitizer_hides_each_part_of_the_name(name: str, text: str, expected: s
         "Pso. Castellana 100",
         "Pg. de Gràcia 12",
         "Travesia del Pez 3",
+        "Carrer Major 12 de Martorell",
+        "Ronda Sant Pau 8 de Abrera",
+        "Carrer Aribau 120. 2019-2021 Acme",
+        "Carrer Major 3 locales 2",
+        "Av. Diagonal 12 de Martorell",
+        "Gran Vía 12. 2019-2021 Acme",
     ],
 )
 @pytest.mark.parametrize("form", ["NFC", "NFD"])
@@ -257,6 +263,7 @@ def test_sanitizer_hides_address_lines(line: str, form: str) -> None:
         "Técnico AV. Instalé 12 equipos",
         "Hotel Gran Vía 4 estrellas",
         "Presupuesto de 650.000.000 euros",
+        "700.000.000 de registros",
         "Equipo de +10\n\n2019-2024 Acme",
         "Ventas de 612.345.678 €",
         "Java 8 11 17 21 25",
