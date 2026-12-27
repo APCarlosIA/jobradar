@@ -10,7 +10,7 @@ WORKDIR /app
 
 # Instalar dependencias exactas de uv.lock (build reproducible) en /app/.venv
 COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /usr/local/bin/uv
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 # Configuración y fixtures de demostración: el build los necesita
 COPY config ./config

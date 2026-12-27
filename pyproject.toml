@@ -41,8 +41,11 @@ build-backend = "hatchling.build"
 packages = ["src/jobradar"]
 
 [tool.hatch.build.targets.wheel.force-include]
-config = "jobradar/_data/config"
-fixtures = "jobradar/_data/fixtures"
+# Uno a uno: una carpeta entera metería también un `.env` olvidado en ella
+"config/companies.yaml" = "jobradar/_data/config/companies.yaml"
+"config/preferences.example.yaml" = "jobradar/_data/config/preferences.example.yaml"
+"fixtures/linkedin_alert_sample.eml" = "jobradar/_data/fixtures/linkedin_alert_sample.eml"
+"fixtures/sample_jobs.json" = "jobradar/_data/fixtures/sample_jobs.json"
 
 [tool.hatch.build.targets.sdist]
 only-include = ["src", "config", "fixtures", "README.md", "LICENSE", "pyproject.toml"]
