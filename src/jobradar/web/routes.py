@@ -603,6 +603,7 @@ def save_job_description(job_id: int, description: str = Form(""), db: Session =
         busy = "Hay una búsqueda o puntuación en curso; espera a que termine y vuelve a pegar el texto."
         return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(busy)}", status_code=303)
     try:
+        db.refresh(job)  # la puntuación pudo terminar entre la lectura y el candado
         job.description = text_value
         if job.scoring_status != "pending_prefilter":  # las reglas se pasan antes que la nota
             job.scoring_status = "pending_score"
