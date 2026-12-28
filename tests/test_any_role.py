@@ -414,14 +414,14 @@ def test_hackernews_keeps_offers_for_the_roles(roles: str, expected: list[str], 
     assert [job.title for job in HackerNewsHiringSource().fetch()] == expected
 
 
-def test_workingnomads_keeps_non_tech_offers_for_the_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_workingnomads_leaves_the_role_filter_to_the_prefilter(monkeypatch: pytest.MonkeyPatch) -> None:
     _save_prefs("target_roles: [Diseñador gráfico]\n")
     items = [
         {"title": title, "category_name": "Design", "company_name": "Acme", "url": f"https://example.com/{i}"}
         for i, title in enumerate(("Graphic Designer", "Copywriter"))
     ]
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: MagicMock(json=lambda: items))
-    assert [job.title for job in WorkingNomadsSource().fetch()] == ["Graphic Designer"]
+    assert [job.title for job in WorkingNomadsSource().fetch()] == ["Graphic Designer", "Copywriter"]
 
 
 def test_web_forms_do_not_suggest_specific_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

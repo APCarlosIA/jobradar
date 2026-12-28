@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import httpx
+import pytest
 from jobradar.config import get_settings
 from jobradar.sources.ats import ATSSource
 from jobradar.sources.base import RawJob, clean_html
@@ -14,6 +16,7 @@ from jobradar.sources.infojobs import InfoJobsSource
 from jobradar.sources.jobicy import JobicySource
 from jobradar.sources.jooble import JoobleSource
 from jobradar.sources.jsearch import JSearchSource
+from jobradar.sources.weworkremotely import WeWorkRemotelySource
 
 
 def test_raw_job_coerces_float_and_string_salaries() -> None:
@@ -196,8 +199,8 @@ def test_working_nomads_and_hackernews_sources(monkeypatch) -> None:
     monkeypatch.setattr("jobradar.sources.workingnomads.httpx.get", lambda *a, **kw: wn_resp)
 
     wn_jobs = WorkingNomadsSource().fetch()
-    assert len(wn_jobs) == 1
-    assert wn_jobs[0].title == "AI Agents Engineer"
+    # Cualquier oficio: la categoría no filtra aquí, lo hace el prefiltro
+    assert [job.title for job in wn_jobs] == ["AI Agents Engineer", "Sales Executive"]
     assert wn_jobs[0].remote_type == "remote"
 
     search_resp = MagicMock()
@@ -667,3 +670,29 @@ def test_personio_rejects_doctype_entity_and_oversized_xml(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="XML"):
         ats._fetch_personio("hugeco", "HugeCo")
+
+
+def _rss(*items: tuple[str, str]) -> str:
+    body = "".join(f"<item><title>{title}</title><link>{link}</link><guid>{link}</guid></item>" for title, link in items)
+    return f'<rss version="2.0"><channel>{body}</channel></rss>'
+
+
+def test_wwr_reads_both_feeds_and_survives_one_failure(monkeypatch) -> None:
+    feeds = {
+        WeWorkRemotelySource.RSS_URLS[0]: _rss(("A: Developer", "https://wwr.test/1")),
+        WeWorkRemotelySource.RSS_URLS[1]: _rss(("A: Developer", "https://wwr.test/1"), ("B: Nurse", "https://wwr.test/2")),
+    }
+
+    def get(url, **kwargs):
+        return httpx.Response(200 if url in feeds else 500, text=feeds.get(url, ""), request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert [job.title for job in WeWorkRemotelySource().fetch()] == ["Developer", "Nurse"]
+
+    del feeds[WeWorkRemotelySource.RSS_URLS[1]]
+    source = WeWorkRemotelySource()
+    assert [job.title for job in source.fetch()] == ["Developer"] and source.last_errors
+
+    feeds.clear()
+    with pytest.raises(httpx.HTTPStatusError):
+        WeWorkRemotelySource().fetch()

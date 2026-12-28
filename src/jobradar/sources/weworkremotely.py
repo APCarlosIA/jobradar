@@ -5,22 +5,40 @@ from __future__ import annotations
 import feedparser
 import httpx
 
-from jobradar.sources.base import JobSource, RawJob, USER_AGENT, clean_html, parse_datetime
+from jobradar.sources.base import JobSource, RawJob, USER_AGENT, clean_html, parse_datetime, sanitize_error_message
 
 
 class WeWorkRemotelySource(JobSource):
-    """Lee el feed RSS público de programación en We Work Remotely."""
+    """Lee los feeds RSS públicos de We Work Remotely: el de programación y el general."""
 
     name = "weworkremotely"
-    RSS_URL = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
+    RSS_URLS = (
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "https://weworkremotely.com/remote-jobs.rss",
+    )
+
+    def __init__(self) -> None:
+        self.last_errors: list[str] = []
 
     def fetch(self) -> list[RawJob]:
-        resp = httpx.get(self.RSS_URL, headers={"User-Agent": USER_AGENT}, timeout=15.0)
-        resp.raise_for_status()
-        feed = feedparser.parse(resp.text)
+        entries: dict[str, dict] = {}
+        self.last_errors = []
+        last_exc: Exception | None = None
+        for url in self.RSS_URLS:
+            try:
+                resp = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15.0)
+                resp.raise_for_status()
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                self.last_errors.append(sanitize_error_message(str(exc)))
+                continue
+            for entry in feedparser.parse(resp.text).entries[:60]:
+                entries.setdefault(str(entry.get("link") or entry.get("id") or ""), entry)
+        if not entries and last_exc:
+            raise last_exc
 
         jobs: list[RawJob] = []
-        for entry in feed.entries[:60]:
+        for entry in entries.values():
             raw_title = str(entry.get("title") or "").strip()
             if ":" in raw_title:
                 company, title = [part.strip() for part in raw_title.split(":", 1)]
