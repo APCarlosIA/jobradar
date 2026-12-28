@@ -1253,3 +1253,28 @@ def test_adzuna_label_has_the_required_size() -> None:
     css = (RESOURCE_DIR / "src/jobradar/web/static/tailwind.css").read_text(encoding="utf-8")
     rule = re.search(r"\.adzuna-label\{([^}]*)\}", css)
     assert rule and "min-width:116px" in rule.group(1) and "min-height:23px" in rule.group(1)
+
+
+def test_regional_offer_cites_its_source() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        with get_session_factory()() as db:
+            job = Job(source="ecyl", external_id="1", dedup_key="ecyl|1", canonical_url="https://empleo.jcyl.es/1",
+                      title="Administrativo", company="No indicada", location="León, León, España",
+                      remote_type="onsite", posted_at=datetime(2026, 12, 20, tzinfo=UTC),
+                      fetched_at=datetime(2026, 12, 28, tzinfo=UTC), scoring_status="pending_score")
+            db.add(job)
+            db.commit()
+            job_id = job.id
+        detail = client.get(f"/jobs/{job_id}").text
+    assert "Junta de Castilla y León (CC BY 4.0)" in detail
+    assert "Oferta del 20/12/2026, consultada el 28/12/2026" in detail
+    assert 'href="https://empleo.jcyl.es/1"' in detail
+
+
+def test_profile_suggests_catalan_roles() -> None:
+    preferences = get_settings().profile_dir / "preferences.yaml"
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        page = client.get("/profile").text
+        assert "añade el nombre de la provincia" in page and "Administratiu" not in page
+        preferences.write_text("target_roles: [Administrativo]\nlocations: {allowed_cities: [Girona]}\n", encoding="utf-8")
+        assert "Administratiu" in client.get("/profile").text

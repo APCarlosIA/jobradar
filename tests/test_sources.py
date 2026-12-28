@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 from jobradar.sources.adzuna import AdzunaSource
 from jobradar.config import get_settings
+from jobradar.db import get_engine, get_session_factory, init_db
+from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.sources.ats import ATSSource
 from jobradar.sources.base import RawJob, clean_html
 from jobradar.sources.hackernews import HackerNewsHiringSource
@@ -17,6 +20,7 @@ from jobradar.sources.infojobs import InfoJobsSource
 from jobradar.sources.jobicy import JobicySource
 from jobradar.sources.jooble import JoobleSource
 from jobradar.sources.jsearch import JSearchSource
+from jobradar.sources.regional import CastillaLeonSource, CataluniaSource
 from jobradar.sources.weworkremotely import WeWorkRemotelySource
 
 
@@ -713,3 +717,83 @@ def test_adzuna_predicted_salary_is_not_stored(monkeypatch) -> None:
     )
     jobs = AdzunaSource().fetch()
     assert [(job.salary_min, job.salary_max) for job in jobs] == [(None, None), (20000, 25000)]
+
+
+def _regional_prefs(text: str) -> None:
+    (get_settings().profile_dir / "preferences.yaml").write_text(text, encoding="utf-8")
+
+
+def _serve(monkeypatch, *, status: int = 200, **body) -> list[dict]:
+    sent: list[dict] = []
+
+    def get(url, **kwargs):
+        sent.append(kwargs.get("params") or {})
+        return httpx.Response(status, request=httpx.Request("GET", url), **body)
+
+    monkeypatch.setattr(httpx, "get", get)
+    return sent
+
+
+_TODAY = datetime.now(UTC)
+_OLD = _TODAY - timedelta(days=60)
+_CASES = [("Administrativo", "León", _TODAY), ("Soldador", "León", _TODAY),
+          ("Administrativo", "León", _OLD), ("Administrativo", "Burgos", _TODAY)]
+
+
+def test_castilla_y_leon_keeps_only_matching_offers(monkeypatch) -> None:
+    _regional_prefs('target_roles: [\'Administrativo "A"\', Administrativo]\nlocations: {allowed_cities: [León]}\n')
+    records = [
+        {"identificador": str(i), "titulo": title, "provincia": province, "localidad_asset0": "Ponferrada",
+         "fecha_publicacion": day.strftime("%Y-%m-%d"), "descripcion": "<p>Tareas de oficina.</p>",
+         "enlace_al_contenido": f"https://empleo.jcyl.es/{i}"}
+        for i, (title, province, day) in enumerate(_CASES)
+    ]
+    sent = _serve(monkeypatch, json={"results": records})
+    jobs = CastillaLeonSource().fetch()
+    assert [(j.title, j.location, j.company, j.remote_type, j.dedup_key) for j in jobs] == [
+        ("Administrativo", "Ponferrada, León, España", "No indicada", "onsite", "ecyl|0")
+    ]
+    assert jobs[0].description == "Tareas de oficina." and jobs[0].salary_min is None
+    assert 'search(titulo,"Administrativo A")' in sent[0]["where"] and "fecha_publicacion>=" in sent[0]["where"]
+
+
+def test_feina_activa_keeps_only_published_matching_offers(monkeypatch) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [Gerona]}\n")
+    cases = [("Administrativo", "GIRONA", _TODAY, "PUBLISHED"), ("Soldador", "GIRONA", _TODAY, "PUBLISHED"),
+             ("Administrativo", "GIRONA", _OLD, "PUBLISHED"), ("Administrativo", "BARCELONA", _TODAY, "PUBLISHED"),
+             ("Administrativo", "GIRONA", _TODAY, "CLOSED")]
+    ads = "".join(
+        f"<ad><id>FA{i}</id><url>https://feina.test/{i}</url><title>{title}</title><content>Feines</content>"
+        f"<company></company><date>{day:%d/%m/%Y}</date><city>PALAMÓS</city><region>{region}</region>"
+        f"<status>{status}</status></ad>"
+        for i, (title, region, day, status) in enumerate(cases)
+    )
+    _serve(monkeypatch, text=f"<ofertes><feinaactiva>{ads}</feinaactiva></ofertes>")
+    jobs = CataluniaSource().fetch()
+    assert [(j.location, j.company, j.dedup_key) for j in jobs] == [
+        ("Palamós, Girona, España", "No indicada", "feinaactiva|FA0")
+    ]
+
+
+@pytest.mark.parametrize("source", [CastillaLeonSource, CataluniaSource])
+def test_regional_source_asks_nothing_outside_its_region(source, monkeypatch) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [Madrid]}\n")
+    sent = _serve(monkeypatch, text="")
+    assert source().fetch() == [] and not sent
+
+
+@pytest.mark.parametrize(
+    "reply", [{"status": 302}, {"text": "<!DOCTYPE html><html></html>"}, {"text": "<html></html>"}]
+)
+@pytest.mark.parametrize("source", [CastillaLeonSource, CataluniaSource])
+def test_blocked_regional_source_fails_alone(source, reply, monkeypatch, tmp_path) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [León, Girona]}\n")
+    _serve(monkeypatch, **reply)
+    other = MagicMock(spec=["fetch", "name"])
+    other.name, other.fetch.return_value = "otra", []
+    db_url = f"sqlite:///{tmp_path / 'r.db'}"
+    init_db(db_url)
+    with get_session_factory(db_url)() as db:
+        runs = run_ingestion(db, sources=[source(), other])
+    assert {run.source_name: run.status for run in runs} == {source.name: "error", "otra": "ok"}
+    get_engine(db_url).dispose()

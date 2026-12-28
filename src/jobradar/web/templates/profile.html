@@ -81,6 +81,9 @@
         </select>
       </label>
       {{ text('allowed_cities', 'Ciudades para presencial o híbrido, separadas por comas. Sin ciudades solo pasan ofertas en remoto', prefs.locations.allowed_cities | join(', '), wide=true) }}
+      {% set regions = regions_for(prefs.locations.allowed_cities) %}
+      {% if not regions %}<p class="measure text-sm text-soft sm:col-span-2">Para ver las ofertas públicas de Castilla y León o Cataluña, añade el nombre de la provincia.</p>{% endif %}
+      {% if 'cataluna' in regions %}<p class="measure text-sm text-soft sm:col-span-2">Muchas ofertas de Cataluña están en catalán: añade el puesto también en catalán (por ejemplo, «Administratiu»).</p>{% endif %}
       <div class="flex flex-wrap gap-x-6 sm:col-span-2">
         <label class="check"><input type="checkbox" name="allow_remote_spain" {% if prefs.locations.allow_remote_spain %}checked{% endif %} /><span>Acepto remoto en mi país</span></label>
         <label class="check"><input type="checkbox" name="allow_remote_eu" {% if prefs.locations.allow_remote_eu %}checked{% endif %} /><span>Acepto remoto en la UE</span></label>

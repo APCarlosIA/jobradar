@@ -15,9 +15,12 @@ from jobradar.models import Job
 FIXTURE_SOURCE_PREFIX = "fixture:"
 
 
+_SOURCE_NAMES = {"ecyl": "Castilla y León (ECyL)", "feinaactiva": "Feina Activa"}
+
+
 def source_label(source: str) -> str:
     """Nombre de la fuente en las páginas: las ofertas de ejemplo se agrupan como «ejemplo»."""
-    return "ejemplo" if source.startswith(FIXTURE_SOURCE_PREFIX) else source
+    return "ejemplo" if source.startswith(FIXTURE_SOURCE_PREFIX) else _SOURCE_NAMES.get(source, source)
 
 
 def purge_sample_fixtures(db: Session, *, commit: bool = True) -> int:

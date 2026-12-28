@@ -13,25 +13,25 @@ REGION_PROVINCES: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 
 
-def _plain(name: str) -> str:
+def plain_name(name: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", name.strip().casefold()) if not unicodedata.combining(c))
 
 
 def city_aliases(city: str) -> tuple[str, ...]:
     """Todos los nombres de la provincia si `city` es uno de ellos; si no, solo `city`."""
-    wanted = _plain(city)
+    wanted = plain_name(city)
     for provinces in REGION_PROVINCES.values():
         for names in provinces:
-            if wanted in map(_plain, names):
+            if wanted in map(plain_name, names):
                 return names
     return (city,)
 
 
 def regions_for(cities: list[str]) -> set[str]:
     """Comunidades en las que está alguna de las ubicaciones, por el nombre exacto de una provincia."""
-    wanted = {_plain(city) for city in cities}
+    wanted = {plain_name(city) for city in cities}
     return {
         region
         for region, provinces in REGION_PROVINCES.items()
-        if any(_plain(name) in wanted for names in provinces for name in names)
+        if any(plain_name(name) in wanted for names in provinces for name in names)
     }

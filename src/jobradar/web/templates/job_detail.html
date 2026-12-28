@@ -12,6 +12,8 @@
     <p class="mt-2 break-words text-lg text-soft">{{ ui.place(job) }}</p>
     <p class="break-words text-soft">{% if job.salary_min or job.salary_max %}<span class="text-ink">{{ ui.salary(job) }}</span>, {% endif %}{{ ui.age(job) }}</p>
     {% if job.source == 'adzuna' %}<p class="break-words text-soft">Comprueba que sigue abierta en la oferta original antes de preparar la candidatura.</p>{% endif %}
+    {% set licence = {'ecyl': 'Junta de Castilla y León (CC BY 4.0)', 'feinaactiva': 'Generalitat de Catalunya, Feina Activa (licencia abierta de información)'}.get(job.source) %}
+    {% if licence %}<p class="break-words text-soft">Fuente: {{ licence }}. Oferta del {{ job.effective_date.strftime('%d/%m/%Y') }}, consultada el {{ job.fetched_at.strftime('%d/%m/%Y') }}.</p>{% endif %}
   </div>
   {% if job.canonical_url %}
   <a href="{{ job.canonical_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-main">Ver la oferta original<span class="sr-only"> (se abre en otra pestaña)</span></a>

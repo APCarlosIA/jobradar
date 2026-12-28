@@ -23,6 +23,7 @@ from jobradar.sources.jobicy import JobicySource
 from jobradar.sources.jooble import JoobleSource
 from jobradar.sources.jsearch import JSearchSource
 from jobradar.sources.linkedin_email import LinkedInEmailSource
+from jobradar.sources.regional import CastillaLeonSource, CataluniaSource
 from jobradar.sources.remoteok import RemoteOKSource
 from jobradar.sources.remotive import RemotiveSource
 from jobradar.sources.weworkremotely import WeWorkRemotelySource
@@ -43,6 +44,8 @@ def get_default_sources() -> list[JobSource]:
         JobicySource(),
         WorkingNomadsSource(),
         HackerNewsHiringSource(),
+        CastillaLeonSource(),
+        CataluniaSource(),
         AdzunaSource(),
         JoobleSource(),
         InfoJobsSource(),

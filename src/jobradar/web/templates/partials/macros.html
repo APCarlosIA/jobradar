@@ -38,7 +38,7 @@
 {%- endmacro %}
 
 {% macro age(job) -%}
-{% if job.age_days is not none %}<span title="{{ job.effective_date.strftime('%d/%m/%Y') if job.effective_date else '' }}">{% if job.age_days == 0 %}hoy{% elif job.age_days == 1 %}ayer{% else %}hace {{ job.age_days }} días{% endif %}</span> {% endif %}{% if job.source.startswith('fixture:') %}(ejemplo){% elif job.source == 'adzuna' %}en <a href="https://www.adzuna.es" target="_blank" rel="noopener noreferrer" class="link adzuna-label">Adzuna</a>{% else %}en {{ job.source }}{% endif %}
+{% if job.age_days is not none %}<span title="{{ job.effective_date.strftime('%d/%m/%Y') if job.effective_date else '' }}">{% if job.age_days == 0 %}hoy{% elif job.age_days == 1 %}ayer{% else %}hace {{ job.age_days }} días{% endif %}</span> {% endif %}{% if job.source.startswith('fixture:') %}(ejemplo){% elif job.source == 'adzuna' %}en <a href="https://www.adzuna.es" target="_blank" rel="noopener noreferrer" class="link adzuna-label">Adzuna</a>{% else %}en {{ job.source | source_label }}{% endif %}
 {%- endmacro %}
 
 {% macro unscored(job) -%}
