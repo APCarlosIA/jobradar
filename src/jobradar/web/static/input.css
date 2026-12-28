@@ -180,4 +180,6 @@
   #jobs-container.htmx-request { @apply opacity-60; }
 
   .measure { max-width: var(--measure); }
+  /* Condiciones de Adzuna: etiqueta de al menos 116×23 px */
+  .adzuna-label { display: inline-flex; align-items: center; min-width: 116px; min-height: 23px; }
 }

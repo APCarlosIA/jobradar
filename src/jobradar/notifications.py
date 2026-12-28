@@ -59,6 +59,8 @@ def format_digest_message(jobs: list[Job], *, port: int = 8000) -> str:
         lines.append(f"   Local: http://127.0.0.1:{port}/jobs/{job.id}")
         if job.canonical_url:
             lines.append(f"   Oferta: {job.canonical_url}")
+        if job.source == "adzuna":
+            lines.append("   Adzuna: https://www.adzuna.es")
     return "\n".join(lines)
 
 

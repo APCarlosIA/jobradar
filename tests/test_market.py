@@ -128,3 +128,16 @@ def test_build_market_report_computes_salaries_modalities_skills_and_sources(tmp
         assert "Python" in md
 
     get_engine(db_url).dispose()
+
+
+def test_market_export_warns_about_adzuna_figures() -> None:
+    report = {
+        "days": 30, "total_jobs": 1, "top_skills": [],
+        "salaries_published": {"count": 0, "median": 0, "p25": 0, "p75": 0},
+        "salaries_estimated": {"count": 0, "median": 0, "p25": 0, "p75": 0},
+        "modalities": {key: {"count": 0, "pct": 0} for key in ("remote", "hybrid", "onsite", "unknown")},
+        "sources": [{"source": "adzuna", "total": 1, "aplicar": 0, "avg_score": None}],
+    }
+    assert "licencia de Adzuna" in render_market_markdown(report)
+    report["sources"][0]["source"] = "remotive"
+    assert "licencia de Adzuna" not in render_market_markdown(report)

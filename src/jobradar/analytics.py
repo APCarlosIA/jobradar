@@ -229,4 +229,6 @@ def render_market_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"- **{src['source']}**: {src['total']} ofertas · {src['aplicar']} aplicar · score medio {avg_txt}"
         )
+    if any(src["source"] == "adzuna" for src in report["sources"]):
+        lines.extend(["", "Incluye datos de Adzuna: publicar cifras derivadas de ellos requiere una licencia de Adzuna."])
     return "\n".join(lines) + "\n"

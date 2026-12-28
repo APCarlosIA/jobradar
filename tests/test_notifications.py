@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from sqlalchemy import text
 
+from jobradar.notifications import format_digest_message
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.models import Job
 from jobradar.notifications import select_top_alert_jobs, send_daily_digest
@@ -207,3 +208,10 @@ def test_sqlite_migration_adds_notified_at_column(tmp_path) -> None:
         cols = {row[1] for row in c.execute(text("PRAGMA table_info(jobs)")).fetchall()}
     assert "notified_at" in cols
     engine.dispose()
+
+
+def test_digest_credits_adzuna() -> None:
+    job = Job(id=1, source="adzuna", title="Administrativo", company="Acme", location="Madrid", score_total=80.0)
+    assert "Adzuna: https://www.adzuna.es" in format_digest_message([job])
+    job.source = "remotive"
+    assert "Adzuna" not in format_digest_message([job])

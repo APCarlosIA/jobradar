@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -1229,3 +1230,26 @@ def test_pages_use_texts_for_any_trade() -> None:
     assert "Puesto, empresa o palabra clave" in home
     for text in ("Pide propuestas", "3 propuestas", "Herramientas:"):
         assert text in gaps
+
+
+def test_adzuna_offers_carry_their_label() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        with get_session_factory()() as db:
+            db.query(Job).delete()
+            job = Job(source="adzuna", external_id="1", dedup_key="adz", canonical_url="https://x.test/adz",
+                      title="Administrativo", company="C", location="Madrid", remote_type="onsite",
+                      posted_at=datetime.now(UTC), scoring_status="pending_score")
+            db.add(job)
+            db.commit()
+            job_id = job.id
+        home = client.get("/").text
+        detail = client.get(f"/jobs/{job_id}").text
+    for page in (home, detail):
+        assert re.search(r'href="https://www\.adzuna\.es"[^>]*class="[^"]*adzuna-label[^"]*"[^>]*>Adzuna<', page)
+    assert "comprueba que sigue abierta" in detail.lower()
+
+
+def test_adzuna_label_has_the_required_size() -> None:
+    css = (RESOURCE_DIR / "src/jobradar/web/static/tailwind.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.adzuna-label\{([^}]*)\}", css)
+    assert rule and "min-width:116px" in rule.group(1) and "min-height:23px" in rule.group(1)

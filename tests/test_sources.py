@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from jobradar.sources.adzuna import AdzunaSource
 from jobradar.config import get_settings
 from jobradar.sources.ats import ATSSource
 from jobradar.sources.base import RawJob, clean_html
@@ -696,3 +697,19 @@ def test_wwr_reads_both_feeds_and_survives_one_failure(monkeypatch) -> None:
     feeds.clear()
     with pytest.raises(httpx.HTTPStatusError):
         WeWorkRemotelySource().fetch()
+
+
+def test_adzuna_predicted_salary_is_not_stored(monkeypatch) -> None:
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+    get_settings.cache_clear()
+    base = {"company": {"display_name": "Acme"}, "salary_min": 20000.0, "salary_max": 25000.0}
+    results = [
+        {**base, "id": "1", "title": "Estimado", "salary_is_predicted": "1"},
+        {**base, "id": "2", "title": "Publicado", "salary_is_predicted": "0"},
+    ]
+    monkeypatch.setattr(
+        httpx, "get", lambda url, **kw: httpx.Response(200, json={"results": results}, request=httpx.Request("GET", url))
+    )
+    jobs = AdzunaSource().fetch()
+    assert [(job.salary_min, job.salary_max) for job in jobs] == [(None, None), (20000, 25000)]
