@@ -1,11 +1,16 @@
 """Configuración centralizada de Job Radar (.env y rutas locales)."""
 
+import logging
 import os
 from collections.abc import Mapping
 from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# httpx escribe en INFO la URL completa, y algunas llevan claves (Adzuna, Telegram)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def resolve_paths(source_root: Path, package_dir: Path, env: Mapping[str, str]) -> tuple[Path, Path]:

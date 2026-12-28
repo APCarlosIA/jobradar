@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
+from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -16,10 +19,12 @@ from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 from jobradar.models import GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
 from jobradar.profile.preferences import WeightsConfig
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
+from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.scoring.providers.openai_compatible import OpenAICompatibleProvider
 from jobradar.scoring.scorer import compute_weighted_score
 from jobradar.web import routes
+from jobradar.web.ai_settings import check_adzuna, save_source_keys
 from jobradar.web.app import create_app
 from jobradar.web.scheduler import get_scheduled_provider
 
@@ -1136,3 +1141,45 @@ def test_sample_totals_are_the_ones_the_app_computes() -> None:
     for item in scored:
         expected = compute_weighted_score(SubScoresSchema(**item["subscores"]), WeightsConfig(), item["verdict"])
         assert item["score_total"] == expected, item["title"]
+
+
+def test_save_adzuna_keys_and_keep_blank(tmp_path) -> None:
+    env = tmp_path / ".env"
+    save_source_keys({"ADZUNA_APP_ID": "abc", "ADZUNA_APP_KEY": "secreto123"}, env)
+    save_source_keys({"ADZUNA_APP_ID": "def"}, env)
+    assert dotenv_values(env) == {"ADZUNA_APP_ID": "def", "ADZUNA_APP_KEY": "secreto123"}
+    with pytest.raises(ProviderError):
+        save_source_keys({"AGY_BIN": "x"}, env)
+
+
+def test_check_adzuna_never_leaks_key(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO)
+
+    def rejected(url, **kwargs):
+        return httpx.Response(401, request=httpx.Request("GET", url, params=kwargs["params"]))
+
+    monkeypatch.setattr(httpx, "get", rejected)
+    with pytest.raises(ProviderError) as exc:
+        check_adzuna("abc", "secreto123")
+    assert "secreto123" not in str(exc.value) + caplog.text
+
+
+def test_httpx_does_not_log_urls_with_keys(caplog) -> None:
+    caplog.set_level(logging.INFO)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200))) as http:
+        http.get("https://api.adzuna.com/x", params={"app_key": "secreto123"})
+    assert "secreto123" not in caplog.text
+
+
+def test_connections_page_saves_adzuna_without_showing_it(monkeypatch, tmp_path) -> None:
+    env = tmp_path / ".env"
+    monkeypatch.setattr(routes, "ENV_FILE", env)
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        page = client.get("/ai").text
+        assert "Ofertas: Adzuna" in page and "Conexiones" in page
+        missing = client.post("/sources", data={"app_id": "solo-id", "app_key": ""})
+        assert missing.status_code == 400 and not env.exists()
+        saved = client.post("/sources", data={"app_id": "mi-id", "app_key": "secreto123"}, follow_redirects=False)
+        assert saved.status_code == 303
+    assert dotenv_values(env)["ADZUNA_APP_KEY"] == "secreto123"

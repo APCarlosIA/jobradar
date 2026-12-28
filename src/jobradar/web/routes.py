@@ -57,7 +57,13 @@ from jobradar.scoring.scorer import (
 )
 from jobradar.sources.base import parse_salary
 from jobradar.sources.manual import build_manual_job
-from jobradar.web.ai_settings import hidden_by_system, save_ai_settings, values_from_form
+from jobradar.web.ai_settings import (
+    check_adzuna,
+    hidden_by_system,
+    save_ai_settings,
+    save_source_keys,
+    values_from_form,
+)
 from jobradar.web.refresh_manager import pipeline_lock, refresh_manager
 
 router = APIRouter()
@@ -461,7 +467,7 @@ def action_score(
         _require_profile_text()
         provider = get_provider(provider_name)
         if provider.name not in dict(configured_providers()):  # cada intento fallido acerca a las ofertas a «score_failed»
-            raise ProviderError("Conecta una IA en /ai antes de puntuar: la elegida no está configurada.")
+            raise ProviderError("Conecta una IA en Conexiones antes de puntuar: la elegida no está configurada.")
     except ProviderError as exc:
         return RedirectResponse(url=f"/?msg={quote_plus(str(exc))}", status_code=303)
     if not pipeline_lock.acquire(blocking=False):
@@ -1146,7 +1152,7 @@ _ai_test_lock = threading.Lock()
 def _ai_view(
     request: Request, *, msg: str = "", error: str = "", opened: str = "", status: int = 200, **extra
 ) -> HTMLResponse:
-    """Página /ai. Muestra solo lo guardado, nunca lo enviado, y de las claves solo si hay una."""
+    """Página Conexiones (/ai). Muestra solo lo guardado, nunca lo enviado, y de las claves solo si hay una."""
     settings = get_settings()
     providers = dict(configured_providers())
     current = default_provider_name()
@@ -1172,6 +1178,7 @@ def _ai_view(
         "current": current if ready else "",
         "opened": opened or (current if ready else ""),
         "hidden_vars": hidden_by_system(),
+        "has_adzuna": bool(settings.adzuna_app_id and settings.adzuna_app_key),
         "banner_message": msg or None,
         "error": error or None,
         **extra,
@@ -1228,6 +1235,35 @@ def ai_test(request: Request) -> HTMLResponse:
             request, "partials/ai_test.html", {"test_done": True, "test_error": error}
         )
     return _ai_view(request, test_done=True, test_error=error)
+
+
+@router.post("/sources", response_model=None)
+def sources_save(request: Request, app_id: str = Form(""), app_key: str = Form("")) -> HTMLResponse | RedirectResponse:
+    settings = get_settings()
+    values = {
+        name: value.strip()
+        for name, value in (("ADZUNA_APP_ID", app_id), ("ADZUNA_APP_KEY", app_key))
+        if value.strip()
+    }
+    try:
+        if not (app_id.strip() or settings.adzuna_app_id) or not (app_key.strip() or settings.adzuna_app_key):
+            raise ProviderError("Hacen falta las dos cosas: el ID y la clave de Adzuna.")
+        save_source_keys(values, ENV_FILE)
+    except ProviderError as exc:
+        return _ai_view(request, sources_error=f"{exc} Vuelve a escribirlos.", status=400)
+    msg = "Adzuna guardada. Pulsa «Probar Adzuna» y después busca ofertas."
+    return RedirectResponse(url=f"/ai?msg={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/sources/test", response_class=HTMLResponse)
+def sources_test(request: Request) -> HTMLResponse:
+    settings = get_settings()
+    error = ""
+    try:
+        check_adzuna(settings.adzuna_app_id, settings.adzuna_app_key)
+    except ProviderError as exc:
+        error = str(exc)
+    return _ai_view(request, sources_tested=True, sources_error=error)
 
 
 def _parse_market_days(days_param: str) -> tuple[int | None, str]:

@@ -1,4 +1,4 @@
-"""Validación y guardado de la IA elegida en el `.env`."""
+"""Validación y guardado en el `.env` de la IA elegida y de las claves de las fuentes de ofertas."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ AI_VARS = frozenset({
     "DEFAULT_LLM_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL", "GROQ_API_KEY", "GROQ_MODEL", "AGY_MODEL",
     "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL",
 })
+SOURCE_VARS = frozenset({"ADZUNA_APP_ID", "ADZUNA_APP_KEY"})
 _PROVIDERS = {"gemini", "groq", "agy", "compatible"}
 _KEY_LIKE = re.compile(r"(?<![A-Za-z0-9])(?:sk-|gsk_|AIza)[\w-]{16,}")  # OpenAI y Claude, Groq, Google
 _save_lock = threading.Lock()
@@ -29,7 +30,7 @@ _save_lock = threading.Lock()
 
 def hidden_by_system() -> list[str]:
     """Variables del sistema que mandan sobre el `.env`, también vacías; `Settings` no distingue mayúsculas."""
-    return sorted(AI_VARS & {name.upper() for name in os.environ})
+    return sorted((AI_VARS | SOURCE_VARS) & {name.upper() for name in os.environ})
 
 
 def _read_settings(env_file: Path) -> Settings:
@@ -47,11 +48,11 @@ def _origin(url: str) -> tuple | None:
         return None
 
 
-def _validate(values: dict[str, str]) -> None:
-    if not values.keys() <= AI_VARS:
+def _validate(values: dict[str, str], allowed: frozenset[str]) -> None:
+    if not values.keys() <= allowed:
         raise ProviderError("Ese ajuste no se puede cambiar desde aquí.")
     for name, value in values.items():
-        if not value.isprintable() or (name.endswith("_API_KEY") and not value.isascii()):
+        if not value.isprintable() or ((name.endswith("_API_KEY") or name in SOURCE_VARS) and not value.isascii()):
             raise ProviderError(f"{name} contiene saltos de línea o caracteres no válidos; cópialo de nuevo.")
         if not name.endswith("_API_KEY") and _KEY_LIKE.search(value):
             raise ProviderError(f"{name} parece una clave: pégala en la casilla de la clave.")
@@ -75,7 +76,16 @@ def save_ai_settings(values: dict[str, str], env_file: Path) -> None:
 
     Al cambiar de servidor sin clave nueva se borra la anterior: no debe llegar a otro sitio.
     """
-    _validate(values)
+    _save(values, env_file, AI_VARS)
+
+
+def save_source_keys(values: dict[str, str], env_file: Path) -> None:
+    """Guarda claves de fuentes de ofertas con las mismas garantías que la IA."""
+    _save(values, env_file, SOURCE_VARS)
+
+
+def _save(values: dict[str, str], env_file: Path, allowed: frozenset[str]) -> None:
+    _validate(values, allowed)
     copy: Path | None = None
     try:
         with _save_lock:
@@ -134,3 +144,21 @@ def values_from_form(option: str, api_key: str, base_url: str, model: str) -> di
     else:
         raise ProviderError("Elige una de las IA de la lista.")
     return {**values, key_name: api_key} if api_key else values
+
+
+def check_adzuna(app_id: str, app_key: str) -> None:
+    """Una consulta mínima. Los errores no repiten la URL: lleva la clave."""
+    if not app_id or not app_key:
+        raise ProviderError("Falta el ID o la clave de Adzuna: pégalos y guarda.")
+    try:
+        response = httpx.get(
+            "https://api.adzuna.com/v1/api/jobs/es/search/1",
+            params={"app_id": app_id, "app_key": app_key, "results_per_page": 1},
+            timeout=20,
+        )
+    except httpx.HTTPError:
+        raise ProviderError("No se ha podido conectar con Adzuna. Revisa tu conexión y vuelve a probar.") from None
+    if response.status_code in {401, 403}:
+        raise ProviderError("Adzuna rechaza el ID o la clave: cópialos de nuevo desde developer.adzuna.com.")
+    if response.status_code != 200:
+        raise ProviderError(f"Adzuna ha respondido con el error {response.status_code}. Prueba más tarde.")
