@@ -21,6 +21,7 @@ JOBOFFERS_HOME="$(mktemp -d)" PORT=8010 uv run joboffers
 ```bash
 uv run ruff check src tests
 uv run pytest
+uv run python -m jobradar eval --provider heuristic
 ```
 
 Añade una prueba si cambias el comportamiento. Las pruebas usan carpetas temporales y respuestas simuladas: no deben leer tu perfil ni llamar a servicios reales.
@@ -30,7 +31,7 @@ Añade una prueba si cambias el comportamiento. Las pruebas usan carpetas tempor
 - Solo datos ficticios en pruebas, ejemplos, capturas y commits. Nunca un CV, un correo o una clave reales.
 - Nada de extraer datos de LinkedIn. Solo se admiten el PDF exportado, el texto pegado y las alertas que la persona recibe por correo.
 - El perfil se envía únicamente a la IA elegida, y los errores no muestran claves ni datos personales.
-- Interfaz, documentación y comentarios en español.
+- Interfaz, comentarios y documentación principal en español (con su espejo completo en inglés en [`README.en.md`](README.en.md)).
 
 ## Añadir una fuente
 

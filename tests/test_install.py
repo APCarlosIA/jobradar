@@ -140,3 +140,30 @@ def test_browser_wait_gives_up(monkeypatch, capsys) -> None:
         cli._open_when_ready(url, "", timeout=0.3)
     assert opened == []
     assert url in capsys.readouterr().out
+
+
+def test_eval_runs_outside_repo_and_sdist_includes_english_readme(tmp_path) -> None:
+    import tomllib
+
+    res = _run_cli(tmp_path, "eval", "--provider", "heuristic")
+    assert res.returncode == 0, res.stderr
+    assert "Spearman" in res.stdout
+    assert not (tmp_path / "nueva" / "casa" / "jobradar.db").exists()
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    sdist_files = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]["only-include"]
+    assert "README.en.md" in sdist_files
+    assert (ROOT / "README.en.md").is_file()
+    assert "README.en.md" in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0]
+    assert "README.md" in (ROOT / "README.en.md").read_text(encoding="utf-8").splitlines()[0]
+
+
+def test_english_readme_has_accurate_source_count_privacy_and_baseline_framing() -> None:
+    en_text = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    es_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "20+ open feeds" not in en_text
+    assert "What is not redacted" in en_text
+    assert "European Economic Area" in en_text
+    assert "Antigravity" in en_text and "terms" in en_text.lower()
+    assert "non-LLM" in en_text
+    assert "sin LLM" in es_text

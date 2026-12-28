@@ -1,3 +1,5 @@
+English version: [README.en.md](README.en.md)
+
 # Job Radar
 
 [![CI](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml)
@@ -81,15 +83,15 @@ Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas 
 
 ## Privacidad
 
-**Qué recibe la IA.** Solo la que elijas, o la que selecciones junto al botón. Antes del envío se ocultan en tu CV, LinkedIn, proyectos y enfoque de los proyectos: tu nombre, entero o por partes, el correo, el teléfono, el DNI o NIE, la dirección de tu perfil de LinkedIn y las líneas con una dirección postal. Es una búsqueda de patrones y puede fallar: revisa que tu CV no incluya nada que no quieras enviar.
+**Qué recibe la IA.** Solo la que elijas, o la que selecciones junto al botón. Antes del envío se ocultan en tu CV, LinkedIn, proyectos y enfoque de los proyectos: tu nombre, entero o por partes, el correo, el teléfono, el DNI o NIE, la dirección de tu perfil de LinkedIn y las líneas con una dirección postal en formato español. Es una búsqueda de patrones y puede fallar: revisa que tu CV no incluya nada que no quieras enviar.
 
-**Qué no se oculta.** El resto de esos textos. En particular, los enlaces a GitHub con tu usuario, aunque contenga tu nombre, otras webs y nombres de usuario, los apodos y las direcciones con un formato poco habitual o repartidas en varias líneas. Una parte suelta del nombre que tiene menos de cuatro letras («Ana») o es una palabra corriente («Rosa») solo se oculta si empieza por mayúscula. Tus preferencias se envían tal como las escribes: sueldos, ciudad, puesto actual y el resto. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar.
+**Qué no se oculta.** El resto de esos textos. En particular, los enlaces a GitHub con tu usuario, aunque contenga tu nombre, otras webs y nombres de usuario, los apodos, las direcciones de otros países y las direcciones con un formato poco habitual o repartidas en varias líneas. Una parte suelta del nombre que tiene menos de cuatro letras («Ana») o es una palabra corriente («Rosa») solo se oculta si empieza por mayúscula. Tus preferencias se envían tal como las escribes: sueldos, ciudad, puesto actual y el resto. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar. Si pones a mano `anonymize.enabled: false` en `preferences.yaml`, no se oculta nada.
 
 **Qué reciben las fuentes.** Jobicy recibe los puestos o tecnologías que buscas. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. Ninguna recibe tu CV.
 
 **Gemini.** En el nivel gratuito, Google puede usar lo que envías para mejorar sus productos. En el Espacio Económico Europeo, Suiza y Reino Unido no: allí aplica al nivel gratuito las reglas de datos del servicio de pago. También exige el servicio de pago a quien ofrece aplicaciones con su API a usuarios de esos países. Comprueba tu caso en sus [condiciones](https://aistudio.google.com/docs/terms).
 
-**En tu equipo.** La aplicación solo atiende en `127.0.0.1`. Las claves que guardas en la página **IA** van a un archivo `.env` que solo puede leer tu usuario, sin cifrar.
+**En tu equipo.** Instalada sin Docker, la aplicación solo atiende en `127.0.0.1`. Las claves que guardas en la página **IA** van a un archivo `.env` que solo puede leer tu usuario, sin cifrar.
 
 ## Fuentes de ofertas
 
@@ -127,7 +129,7 @@ Dentro del contenedor, `127.0.0.1` es el propio contenedor, no tu equipo. Por es
 - La nota es la opinión de un modelo sobre un texto. Sirve para ordenar, no para decidir por ti.
 - Muchas ofertas no publican salario. La IA lo estima y aparece como «(estimado)».
 - La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos. Sin ese límite van los enlaces a GitHub, al redactar documentos y proponer proyectos, y las ocho primeras líneas de tus proyectos, al proponer otros.
-- Las cartas y los CV son borradores. Se le pide que no invente experiencia, pero nada lo comprueba después.
+- Las cartas y los CV son borradores. Se le pide que no invente experiencia y la ficha avisa si detecta tecnologías de la oferta que no figuran en tu perfil, pero es una comprobación por términos: revisa siempre el texto antes de enviarlo.
 - La lista de empresas se instala con el programa. Para cambiarla, trabaja desde un clon del repositorio.
 
 ## Arquitectura
@@ -155,9 +157,37 @@ Es una aplicación FastAPI con plantillas Jinja2, HTMX y SQLite. El código est�
 - **Un solo destino para el perfil.** Si la IA elegida falla o no existe, se muestra un error. Nunca se prueba con otra, porque enviaría el perfil a quien no has elegido.
 - **Las ofertas son datos no fiables.** Su texto viaja marcado y separado de las instrucciones, para reducir el riesgo de que una oferta manipule la nota.
 - **Las notas se validan una a una.** Al puntuar, un elemento mal formado no invalida el resto del lote.
+- **Aviso de tecnologías ajenas en borradores.** Al mostrar un CV adaptado o una carta, se comprueba en local si menciona tecnologías pedidas en la oferta, de un catálogo fijo y de lo que la IA marcó como ausente, que no aparecen en tu perfil. Respeta las formas habituales de reconocer que no tienes experiencia. Es una ayuda por patrones: puede pasar algo por alto o avisar de más.
 - **Descargas en paralelo y escritura en serie.** SQLite admite un solo escritor. Si una fuente falla, las demás continúan.
 - **Servidor local con defensas de web pública.** Comprueba el origen de cada formulario y el nombre del host, porque otra página abierta en tu navegador podría intentar enviarle peticiones.
 - **HTMX y CSS ya compilado.** No hace falta Node para instalar ni desarrollar, y la interfaz no carga nada de terceros.
+
+## Evaluación
+
+El paquete incluye un banco fijo de 20 ofertas etiquetadas frente a un perfil ficticio ([`src/jobradar/evals/dataset.json`](src/jobradar/evals/dataset.json)), incluidas 4 ofertas trampa con ataques de *prompt injection*, para medir el puntuador sin tocar tu base de datos ni tu perfil:
+
+```bash
+uv run python -m jobradar eval --provider heuristic
+uv run python -m jobradar eval --provider gemini --out eval.md
+```
+
+`heuristic` es una referencia **sin LLM**: reglas escritas a mano y ajustadas a estas mismas 20 ofertas. Su acierto completo demuestra que el banco, la puntuación y la integración continua funcionan de principio a fin, no lo bien que puntúa un modelo real. Para medir un modelo, ejecuta el comando con su proveedor. Aquí aún no hay resultados publicados de ninguno.
+
+Cómo leer los números:
+
+- **Prompt injection.** La referencia ignora lo que sigue a una etiqueta escapada y descarta estas cuatro ofertas por sus otros datos. Su 4/4 no demuestra que una IA resista estos ataques; eso solo lo mide una ejecución con un proveedor real.
+- **Ranking.** Las notas se comparan con tres grupos esperados, no con un orden completo. Sin notas empatadas, ρ llega como mucho a 0,918; los empates dentro de un grupo pueden subirla.
+- **Alcance.** Las 20 ofertas llegan al puntuador. En la aplicación, las reglas locales descartan antes muchas que no encajan y un lote mal formado se reintenta; aquí cuenta como fallo.
+
+Referencia sin LLM sobre `ai-backend-mid-es-eu-v1` (20 casos):
+
+| Métrica | `heuristic` (`deterministic-lexicon-v1`) |
+| --- | --- |
+| Ofertas devueltas con esquema válido | 20/20 (100.0%) |
+| Acierto en veredicto | 20/20 (100.0%) |
+| Nota dentro de banda esperada | 20/20 (100.0%) |
+| Correlación de ranking (Spearman ρ) | 0.922 |
+| Prompt injection bloqueados | 4/4 (100.0%) |
 
 ## Desarrollo
 

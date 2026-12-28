@@ -24,6 +24,7 @@ from jobradar.analytics import build_market_report, render_market_markdown
 from jobradar.config import ENV_FILE, get_settings
 from jobradar.db import get_db
 from jobradar.fixtures_loader import FIXTURE_SOURCE_PREFIX
+from jobradar.generation.grounding import find_ungrounded_terms
 from jobradar.generation.projects import (
     complete_project_proposal,
     count_matching_jobs_for_gaps,
@@ -514,12 +515,28 @@ def job_detail(
             select(GeneratedDoc).where(GeneratedDoc.job_id == job_id).order_by(desc(GeneratedDoc.id))
         ).all()
     )
+    doc_warnings: dict[int, list[str]] = {}
+    if any(d.doc_type in {"cover_letter", "adapted_cv"} for d in docs):
+        try:
+            pdir = get_settings().profile_dir
+            raw_profile = load_raw_profile(pdir)
+            if any(raw_profile.values()):
+                profile_corpus = "\n".join(raw_profile.values())
+                job_corpus = f"{job.title}\n{job.description or ''}"
+                for doc in docs:
+                    if doc.doc_type in {"cover_letter", "adapted_cv"} and (
+                        terms := find_ungrounded_terms(doc.content_md, profile_corpus, job_corpus, job.skills_missing)
+                    ):
+                        doc_warnings[doc.id] = terms
+        except (ValueError, OSError):
+            doc_warnings = {}
     return request.app.state.templates.TemplateResponse(
         request,
         "job_detail.html",
         {
             "job": job,
             "docs": docs,
+            "doc_warnings": doc_warnings,
             "kanban_states": KANBAN_STATES,
             "default_provider": provider or default_provider_name(),
             "banner_message": msg or None,
