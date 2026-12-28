@@ -62,7 +62,6 @@ def test_agy_cli_provider_parses_json_and_uses_exact_command(monkeypatch) -> Non
         "--disable-slash-commands",
         "--model",
         "gemini-helium-medium",
-        "-p",
     ]
     assert captured_kwargs.get("input") == "prompt de prueba"
     assert all("prompt de prueba" not in arg for arg in captured_cmd)
@@ -566,6 +565,15 @@ def test_agy_failure_shows_only_the_code_and_what_to_do(monkeypatch) -> None:
     with pytest.raises(ProviderError, match="código 7.*terminal") as info:
         AgyCliProvider(agy_bin="agy").generate_text("p")
     assert "PRIVADO" not in str(info.value)
+
+
+def test_agy_usage_help_is_not_reported_as_exhausted_quota(monkeypatch) -> None:
+    help_text = "flag needs an argument: -p\nUsage of agy:\n  usage           Show account quota usage"
+    out = SimpleNamespace(returncode=2, stdout="", stderr=help_text)
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_kw: out)
+    with pytest.raises(ProviderError, match="código 2") as info:
+        AgyCliProvider(agy_bin="agy").generate_text("p")
+    assert not isinstance(info.value, QuotaExhaustedError)
 
 
 @pytest.mark.parametrize(
