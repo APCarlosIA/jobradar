@@ -87,7 +87,7 @@ Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas 
 
 **Qué no se oculta.** El resto de esos textos. En particular, los enlaces a GitHub con tu usuario, aunque contenga tu nombre, otras webs y nombres de usuario, los apodos, las direcciones de otros países y las direcciones con un formato poco habitual o repartidas en varias líneas. Una parte suelta del nombre que tiene menos de cuatro letras («Ana») o es una palabra corriente («Rosa») solo se oculta si empieza por mayúscula. Tus preferencias se envían tal como las escribes: sueldos, ciudad, puesto actual y el resto. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar. Si pones a mano `anonymize.enabled: false` en `preferences.yaml`, no se oculta nada.
 
-**Qué reciben las fuentes.** Jobicy recibe los puestos y las tareas, herramientas o tecnologías que quieres hacer más. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. La API de Castilla y León recibe tus puestos; de Feina Activa se descarga el listado entero y se filtra en tu equipo. Ninguna recibe tu CV.
+**Qué reciben las fuentes.** Jobicy recibe los puestos y las tareas, herramientas o tecnologías que quieres hacer más. Con sus claves, Adzuna, Jooble e InfoJobs reciben puestos y, según la fuente, tareas o herramientas y ciudades; JSearch, solo puestos y ubicaciones. La API de Castilla y León recibe tus puestos; de Feina Activa se descarga el listado entero y se filtra en tu equipo. Ninguna recibe tu CV.
 
 **Gemini.** En el nivel gratuito, Google puede usar lo que envías para mejorar sus productos. En el Espacio Económico Europeo, Suiza y Reino Unido no: allí aplica al nivel gratuito las reglas de datos del servicio de pago. También exige el servicio de pago a quien ofrece aplicaciones con su API a usuarios de esos países. Comprueba tu caso en sus [condiciones](https://aistudio.google.com/docs/terms).
 
@@ -108,12 +108,12 @@ Escribe las provincias por su nombre: «León» incluye sus municipios. En Catal
 
 ### Claves opcionales
 
-Ninguna es obligatoria. Se pegan en **Conexiones** y cada servicio recibe tus puestos y las tareas o herramientas que quieres hacer más; algunos, también tus ciudades. Las altas no se han comprobado.
+Ninguna es obligatoria. Se pegan en **Conexiones**. Según la fuente se usan tus puestos, las tareas o herramientas que quieres hacer más y tus ciudades; JSearch usa solo puestos y ubicaciones. Las altas no se han comprobado.
 
 - **Adzuna.** Crea una cuenta en [developer.adzuna.com](https://developer.adzuna.com/), copia el «Application ID» y la «Application Key», guarda y pulsa **Probar Adzuna**. Sus [condiciones](https://developer.adzuna.com/docs/terms_of_service) permiten la búsqueda personal de empleo y mencionan una evaluación de 14 días: léelas antes.
 - **Jooble.** Pide la clave en [jooble.org/api/about](https://jooble.org/api/about): el formulario pide nombre, cargo, correo, web y teléfono. Lee sus [condiciones](https://jooble.org/info/terms). Sus límites de uso están sin comprobar.
 - **InfoJobs.** Entra con tu cuenta en [developer.infojobs.net](https://developer.infojobs.net/documentation/quick-start/index.xhtml), registra una aplicación y copia el «Client ID» y el «Client secret». Sin comprobar: que hoy admitan aplicaciones nuevas, sus límites y sus condiciones.
-- **JSearch.** Crea una cuenta en [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), suscríbete a JSearch y copia tu «X-RapidAPI-Key». Las claves del portal directo del proveedor [no sirven](https://www.openwebninja.com/help/rapidapi-vs-portal). La app usa `/search` y el proveedor documenta ahora `/search-v2`: no se ha probado con una clave real. Revisa el precio y las condiciones antes de suscribirte.
+- **JSearch.** Crea una cuenta en [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), suscríbete a JSearch y copia tu «X-RapidAPI-Key». Las claves del portal directo del proveedor [no sirven](https://www.openwebninja.com/help/rapidapi-vs-portal). La app usa `/search-v2`, pero no se ha probado con una clave real. Revisa el precio y las condiciones antes de suscribirte.
 
 Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos como `.eml` en `~/.joboffers/inbox` (crea la carpeta si no existe) o configura el acceso IMAP.
 

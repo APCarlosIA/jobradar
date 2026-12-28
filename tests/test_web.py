@@ -1310,27 +1310,6 @@ def _paste_prefs(extra: str = "") -> None:
     )
 
 
-def test_pasted_dealbreaker_discards_an_offer_without_follow_up() -> None:
-    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
-        client.headers["origin"] = "http://127.0.0.1:8000"
-        _paste_prefs("dealbreakers: [turno de noche]\n")
-        job_id = _job_from("adzuna", tag="dealbreaker")
-        with get_session_factory()() as db:
-            job = db.get(Job, job_id)
-            job.score_hash = "antiguo"
-            db.commit()
-        reply = client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno de noche."})
-        assert "no cumple tus condiciones" in reply.text and "Pulsa «Puntuar pendientes»" not in reply.text
-        with get_session_factory()() as db:
-            job = db.get(Job, job_id)
-            assert job.scoring_status == "filtered_out" and "turno de noche" in job.prefilter_reason
-            assert job.score_total == 50.0
-            # Si las reglas se relajan, no vuelve con la nota del texto antiguo
-            _paste_prefs()
-            run_prefilter(db, load_preferences(), recheck_existing=True)
-            assert db.get(Job, job_id).scoring_status == "pending_score"
-
-
 def test_pasting_does_not_revive_an_offer_discarded_while_waiting(monkeypatch) -> None:
     with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
         client.headers["origin"] = "http://127.0.0.1:8000"
@@ -1445,12 +1424,12 @@ def test_an_old_score_does_not_return_after_pasting_valid_text() -> None:
                 assert db.get(Job, job_id).scoring_status == expected
 
 
-@pytest.mark.parametrize("follow_up", ["kanban", "notes", "doc"])
-def test_pasted_dealbreaker_changes_nothing_in_a_followed_offer(follow_up: str) -> None:
+@pytest.mark.parametrize("follow_up", ["none", "kanban", "notes", "doc"])
+def test_pasted_dealbreaker_is_rejected_without_changes_and_can_be_corrected(follow_up: str) -> None:
     with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
         client.headers["origin"] = "http://127.0.0.1:8000"
         _paste_prefs("dealbreakers: [turno de noche]\n")
-        job_id = _job_from("adzuna", tag=f"followed-{follow_up}")
+        job_id = _job_from("adzuna", tag=f"rejected-{follow_up}")
         with get_session_factory()() as db:
             job = db.get(Job, job_id)
             job.score_hash = "antiguo"
@@ -1458,24 +1437,44 @@ def test_pasted_dealbreaker_changes_nothing_in_a_followed_offer(follow_up: str) 
                 job.kanban_status = "aplicada"
             elif follow_up == "notes":
                 job.notes = "Llamar el lunes"
-            else:
+            elif follow_up == "doc":
                 db.add(GeneratedDoc(job_id=job_id, doc_type="cover_letter", content_md="Carta", provider="compatible"))
             db.commit()
 
-        def snapshot() -> tuple:
+        def snapshot() -> dict:
             with get_session_factory()() as db:
                 job = db.get(Job, job_id)
-                return (job.description, job.scoring_status, job.score_total, job.score_hash, job.score_attempts,
-                        job.prefilter_reason, job.kanban_status, job.notes, len(job.generated_docs))
+                columns = {column.name: getattr(job, column.name) for column in Job.__table__.columns}
+                return columns | {"docs": len(job.generated_docs)}
 
         before = snapshot()
         reply = client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno de noche."})
-        assert "turno de noche" in reply.text and "no se ha cambiado nada" in reply.text
+        assert "no cumple tus condiciones" in reply.text and "No se ha cambiado nada" in reply.text
+        assert "noche" not in str(reply.url)  # el motivo lleva datos de las preferencias
         assert f'action="/jobs/{job_id}/description"' in reply.text
         assert snapshot() == before
 
         client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con horario de mañana."})
         assert _stored(job_id) == ("Puesto con horario de mañana.", "pending_score", 0)
+
+
+@pytest.mark.parametrize("text_value", ["Puesto con turno de noche.", "Puesto con horario de mañana."])
+def test_pasting_keeps_an_application_marked_meanwhile(text_value: str, monkeypatch) -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs("dealbreakers: [turno de noche]\n")
+        job_id = _job_from("adzuna", tag=f"marked-{len(text_value)}")
+        evaluate = routes.evaluate_prefilter
+
+        def marks_as_applied_meanwhile(job, prefs):
+            client.post(f"/jobs/{job_id}/kanban", data={"kanban_status": "aplicada"})
+            return evaluate(job, prefs)
+
+        monkeypatch.setattr(routes, "evaluate_prefilter", marks_as_applied_meanwhile)
+        client.post(f"/jobs/{job_id}/description", data={"description": text_value})
+    with get_session_factory()() as db:
+        job = db.get(Job, job_id)
+        assert job.kanban_status == "aplicada" and job.scoring_status != "filtered_out"
 
 
 def test_refresh_names_partial_sources_without_their_queries(monkeypatch) -> None:

@@ -136,7 +136,7 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 
 **What is not redacted.** Everything else in those texts, including postal addresses in non-Spanish formats, GitHub links with your username (even if it contains your name), other websites and handles, nicknames, and addresses in unusual formats or split across lines. A standalone name part shorter than four letters ("Ana") or that is also a common word ("Rosa") is redacted only when capitalized. Your preferences are sent as written: salaries, city, current role and the rest. Without your name in the profile the AI is not used, because it could not be redacted. Setting `anonymize.enabled: false` by hand in `preferences.yaml` turns all of this redaction off.
 
-**What the job sources receive.** Jobicy receives your roles and the tasks, tools or technologies you want to do more of. So do Adzuna, Jooble, InfoJobs and JSearch if you add their keys; some also receive your cities. The Castilla y León API receives your roles; the whole Feina Activa list is downloaded and filtered on your machine. None receives your CV.
+**What the job sources receive.** Jobicy receives your roles and the tasks, tools or technologies you want to do more of. With their keys, Adzuna, Jooble and InfoJobs receive your roles and, depending on the source, tasks or tools and cities; JSearch receives only roles and locations. The Castilla y León API receives your roles; the whole Feina Activa list is downloaded and filtered on your machine. None receives your CV.
 
 **Gemini.** On the free tier, Google may use what you send to improve its products. This does not apply in the European Economic Area, Switzerland or the UK, where the paid-service data rules cover the free tier. Google also requires the paid service from anyone offering applications built on its API to users in those countries. Check your case in its [terms](https://aistudio.google.com/docs/terms).
 
@@ -157,12 +157,12 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 
 ### Optional API keys
 
-None is required. Paste them on **Conexiones**; each service receives your roles and the tasks or tools you want to do more of, and some also your cities. None of these sign-ups has been tested.
+None is required. Paste them on **Conexiones**. Depending on the source, your roles, the tasks or tools you want to do more of and your cities are used; JSearch uses only roles and locations. None of these sign-ups has been tested.
 
 - **Adzuna.** Create an account at [developer.adzuna.com](https://developer.adzuna.com/), copy the Application ID and Application Key, save and click **Probar Adzuna**. Its [terms](https://developer.adzuna.com/docs/terms_of_service) allow personal job search and mention a 14-day evaluation: read them first.
 - **Jooble.** Request a key at [jooble.org/api/about](https://jooble.org/api/about): the form asks for name, position, email, website and phone. Read its [terms](https://jooble.org/info/terms). Usage limits are unverified.
 - **InfoJobs.** Log in at [developer.infojobs.net](https://developer.infojobs.net/documentation/quick-start/index.xhtml), register an application and copy the Client ID and Client secret. Unverified: whether new applications are still accepted, limits and terms.
-- **JSearch.** Create an account at [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), subscribe to JSearch and copy your X-RapidAPI-Key. Keys from the provider's direct portal [do not work](https://www.openwebninja.com/help/rapidapi-vs-portal). The app calls `/search` while the provider now documents `/search-v2`: not tested with a real key. Check price and terms before subscribing.
+- **JSearch.** Create an account at [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), subscribe to JSearch and copy your X-RapidAPI-Key. Keys from the provider's direct portal [do not work](https://www.openwebninja.com/help/rapidapi-vs-portal). The app calls `/search-v2`, but it has not been tested with a real key. Check price and terms before subscribing.
 
 ## Docker
 

@@ -48,7 +48,7 @@ from jobradar.profile.preferences import (
     load_preferences,
     save_preferences,
 )
-from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed, evaluate_prefilter, has_follow_up, STALE_SCORE
+from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed, evaluate_prefilter, STALE_SCORE
 from jobradar.scoring.providers import configured_providers, default_provider_name, get_provider, is_default_configured, provider_label
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import (
@@ -604,23 +604,22 @@ def save_job_description(job_id: int, description: str = Form(""), db: Session =
             error = "Pega el texto de la oferta, de 20.000 caracteres como mucho. No se ha cambiado nada."
             return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
         prefs = load_preferences()
-        followed = has_follow_up(job, bool(job.generated_docs))
         job.description = text_value
-        job.score_hash = STALE_SCORE  # la nota es del texto anterior hasta que se vuelva a puntuar
-        job.score_attempts = 0
-        ok, reason = evaluate_prefilter(job, prefs)
-        if not ok and followed:
-            db.rollback()  # la candidatura se queda como estaba y se puede pegar otro texto
-            error = f"Con ese texto, la oferta no cumple tus condiciones: {reason}. Como ya la sigues, no se ha cambiado nada."
-            return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
-        job.prefilter_reason = reason
+        ok, _ = evaluate_prefilter(job, prefs)
         if not ok:
-            job.scoring_status = "filtered_out"
-            msg = f"Texto guardado. Con él, la oferta no cumple tus condiciones y no se puntuará: {reason}"
-        else:
-            if job.scoring_status != "pending_prefilter":
-                job.scoring_status = "pending_score"
-            msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
+            db.rollback()  # no se guarda nada: así no se pisa un seguimiento marcado a la vez
+            # El motivo puede citar las preferencias: no va en la URL
+            error = (
+                "Con ese texto, la oferta no cumple tus condiciones. No se ha cambiado nada: "
+                "corrige el texto o revisa tus condiciones en Perfil."
+            )
+            return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
+        job.score_attempts = 0
+        job.score_hash = STALE_SCORE  # la nota es del texto anterior hasta que se vuelva a puntuar
+        job.prefilter_reason = None
+        if job.scoring_status != "pending_prefilter":
+            job.scoring_status = "pending_score"
+        msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
         db.commit()
     finally:
         pipeline_lock.release()
