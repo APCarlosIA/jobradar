@@ -361,3 +361,13 @@ def test_province_names_cover_their_municipalities() -> None:
               location="Palamós, Girona, España", remote_type="onsite", description="Descripción de la oferta.")
     assert evaluate_prefilter(job, _ai_prefs(locations={"allowed_cities": ["Gerona"]}))[0]
     assert not evaluate_prefilter(job, _ai_prefs(locations={"allowed_cities": ["Madrid"]}))[0]
+
+
+def test_leon_does_not_accept_the_rest_of_castilla_y_leon() -> None:
+    from jobradar.profile.preferences import LocationsConfig
+
+    prefs = _ai_prefs(locations=LocationsConfig(allowed_cities=["León"]))
+    for location, ok in (("Valladolid, Castilla y León", False), ("Burgos, Castilla y León, España", False),
+                         ("León, Castilla y León, España", True)):
+        job = Job(source="x", dedup_key="x", title="AI Engineer", company="C", location=location, remote_type="onsite")
+        assert evaluate_prefilter(job, prefs)[0] is ok, location

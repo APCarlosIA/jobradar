@@ -1353,3 +1353,21 @@ def test_connections_page_guides_the_other_keys_without_showing_them(monkeypatch
     assert dotenv_values(env) == {"JOOBLE_API_KEY": "jooble-secreto", "INFOJOBS_CLIENT_ID": "ij-id",
                                   "INFOJOBS_CLIENT_SECRET": "ij-secreto", "RAPIDAPI_KEY": "rapid-secreto"}
     assert "secreto" not in page and page.count("Guardad") >= 4
+
+
+def test_pasting_waits_for_a_running_refresh() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        job_id = _job_from("linkedin_email")
+        assert routes.pipeline_lock.acquire(blocking=False)
+        try:
+            reply = client.post(f"/jobs/{job_id}/description", data={"description": "Nuevo"}, follow_redirects=False)
+        finally:
+            routes.pipeline_lock.release()
+    assert reply.status_code == 303 and "err=" in reply.headers["location"]
+    assert _stored(job_id) == ("Corta", "scored", 2)
+
+
+def test_connections_page_says_wanted_tasks_are_sent() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        assert client.get("/ai").text.count("herramientas que quieres hacer más") == 2

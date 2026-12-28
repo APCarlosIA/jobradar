@@ -931,3 +931,14 @@ def test_sqlite_migration_adds_role_summary_to_legacy_jobs(tmp_path) -> None:
     with get_engine(db_url).connect() as c:
         assert "role_summary" in {row[1] for row in c.execute(text("PRAGMA table_info(jobs)"))}
     get_engine(db_url).dispose()
+
+
+def test_role_summary_drops_broken_unicode_and_provinces_are_whole_in_the_prompt() -> None:
+    from jobradar.profile.preferences import Preferences
+    from jobradar.scoring.prompts import build_batch_scoring_messages
+
+    assert JobScoreOutput.clip_role_summary("Archivo \ud800 y facturas").encode("utf-8")
+    prefs = Preferences()
+    prefs.locations.allowed_cities = ["Girona", "Valencia"]
+    text = str(build_batch_scoring_messages([], ProfileSummary(profile_hash="h", sanitized_context="p"), prefs))
+    assert "Girona (toda la provincia)" in text and "Valencia (toda" not in text

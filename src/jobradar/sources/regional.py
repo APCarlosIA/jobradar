@@ -124,7 +124,7 @@ class CataluniaSource(RegionalSource):
         response.raise_for_status()
         text = response.text
         # Sin DOCTYPE no hay entidades que puedan expandirse sin límite
-        if "<!DOCTYPE" in text:
+        if "<!DOCTYPE" in text.partition("<ofertes")[0]:
             raise ValueError("Feina Activa no ha devuelto su listado de ofertas")
         root = ET.fromstring(text)
         if root.tag != "ofertes":

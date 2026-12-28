@@ -27,6 +27,11 @@ def city_aliases(city: str) -> tuple[str, ...]:
     return (city,)
 
 
+def is_province(city: str) -> bool:
+    wanted = plain_name(city)
+    return any(wanted in map(plain_name, names) for provinces in REGION_PROVINCES.values() for names in provinces)
+
+
 def regions_for(cities: list[str]) -> set[str]:
     """Comunidades en las que está alguna de las ubicaciones, por el nombre exacto de una provincia."""
     wanted = {plain_name(city) for city in cities}

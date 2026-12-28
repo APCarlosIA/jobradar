@@ -843,3 +843,15 @@ def test_enrichment_failure_does_not_break_ingestion(monkeypatch, tmp_path) -> N
     with get_session_factory(db_url)() as db:
         assert [run.status for run in run_ingestion(db, sources=[source])] == ["ok"]
     get_engine(db_url).dispose()
+
+
+def test_feina_activa_survives_a_doctype_inside_an_ad(monkeypatch) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [Girona]}\n")
+    ad = (f"<ad><id>1</id><url>https://feina.test/1</url><title>Administrativo</title>"
+          f"<content><![CDATA[<!DOCTYPE html><p>Tasques</p>]]></content><date>{_TODAY:%d/%m/%Y}</date>"
+          "<city>OLOT</city><region>GIRONA</region><status>PUBLISHED</status></ad>")
+    _serve(monkeypatch, text=f"<ofertes><feinaactiva>{ad}</feinaactiva></ofertes>")
+    assert [job.external_id for job in CataluniaSource().fetch()] == ["1"]
+    _serve(monkeypatch, text="<!DOCTYPE ofertes [<!ENTITY a 'b'>]><ofertes></ofertes>")
+    with pytest.raises(ValueError):
+        CataluniaSource().fetch()

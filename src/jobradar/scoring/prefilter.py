@@ -369,8 +369,12 @@ def _location_allowed(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
     loc_lower = (job.location or "").strip().lower()
     loc_norm = _strip_accents(loc_lower)
     title_lower = (job.title or "").strip().lower()
+    city_text = loc_norm
+    # El nombre de la comunidad no es la ciudad «León»
+    if job.remote_type != "remote" and not any("castilla" in city.lower() for city in prefs.locations.allowed_cities):
+        city_text = loc_norm.replace("castilla y leon", "")
     in_allowed_city = any(
-        _strip_accents(name.lower()) in loc_norm
+        _strip_accents(name.lower()) in city_text
         for city in prefs.locations.allowed_cities
         for name in city_aliases(city)
     )

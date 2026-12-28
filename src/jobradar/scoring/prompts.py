@@ -6,6 +6,7 @@ import json
 import re
 
 from jobradar.models import Job
+from jobradar.profile.regions import is_province
 from jobradar.profile.builder import ProfileSummary, format_profile_sections
 from jobradar.profile.preferences import Preferences
 
@@ -56,7 +57,9 @@ def build_batch_scoring_messages(
     target_roles = ", ".join(prefs.target_roles) or "No indicados"
     fav_companies = ", ".join(prefs.favorite_companies) or "Ninguna especificada"
     country = (prefs.locations.country or "país del candidato").strip()
-    allowed_cities = ", ".join(prefs.locations.allowed_cities) or f"cualquier ciudad de {country}"
+    allowed_cities = ", ".join(
+        f"{city} (toda la provincia)" if is_province(city) else city for city in prefs.locations.allowed_cities
+    ) or f"cualquier ciudad de {country}"
     dealbreakers = ", ".join(prefs.dealbreakers) or f"100% presencial fuera de [{allowed_cities}]"
     rubric = prefs.rubric
     market_region = (rubric.market_region or country).strip()

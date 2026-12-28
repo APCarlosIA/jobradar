@@ -136,7 +136,7 @@ def send_daily_digest(db: Session, *, dry_run: bool = False) -> dict[str, Any]:
             logger.warning("Error enviando alerta Telegram: %s", sanitize_error_message(exc))
 
     if settings.desktop_notifications_enabled:
-        summary_line = ", ".join(f"{j.company} ({j.score_total:.0f})" for j in jobs if j.score_total is not None)
+        summary_line = ", ".join(f"{j.company} ({j.score_total:.0f}{', Adzuna' if j.source == 'adzuna' else ''})" for j in jobs if j.score_total is not None)
         desktop_sent = send_desktop_notification(
             f"Job Radar: {len(jobs)} ofertas aplicables",
             summary_line or message,

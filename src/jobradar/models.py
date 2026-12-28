@@ -239,7 +239,10 @@ class JobScoreOutput(BaseModel):
     @classmethod
     def clip_role_summary(cls, value: object) -> str | None:
         """Es un extra: si falta o llega mal, la puntuación vale igual."""
-        return (value.strip()[:600] or None) if isinstance(value, str) else None
+        if not isinstance(value, str):
+            return None
+        # Un medio carácter suelto (surrogate) impediría guardar la puntuación
+        return value.encode("utf-8", "ignore").decode().strip()[:600] or None
 
     @field_validator("salario_estimado_min", "salario_estimado_max")
     @classmethod

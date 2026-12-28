@@ -598,11 +598,18 @@ def save_job_description(job_id: int, description: str = Form(""), db: Session =
     if not text_value or len(text_value) > _MAX_PASTED_CHARS:
         error = "Pega el texto de la oferta, de 20.000 caracteres como mucho. No se ha cambiado nada."
         return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
-    job.description = text_value
-    if job.scoring_status != "pending_prefilter":  # las reglas se pasan antes que la nota
-        job.scoring_status = "pending_score"
-    job.score_attempts = 0
-    db.commit()
+    # Sin el candado, una puntuación en marcha taparía el texto nuevo con la nota del antiguo
+    if not pipeline_lock.acquire(blocking=False):
+        busy = "Hay una búsqueda o puntuación en curso; espera a que termine y vuelve a pegar el texto."
+        return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(busy)}", status_code=303)
+    try:
+        job.description = text_value
+        if job.scoring_status != "pending_prefilter":  # las reglas se pasan antes que la nota
+            job.scoring_status = "pending_score"
+        job.score_attempts = 0
+        db.commit()
+    finally:
+        pipeline_lock.release()
     msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
     return RedirectResponse(url=f"/jobs/{job_id}?msg={quote_plus(msg)}", status_code=303)
 

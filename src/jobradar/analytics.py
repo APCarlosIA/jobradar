@@ -196,6 +196,7 @@ def build_market_report(db: Session, days: int | None = 30) -> dict[str, Any]:
         "modalities": modalities,
         "top_skills": top_skills,
         "sources": sources_list[:15],
+        "has_adzuna": any(src["source"] == "adzuna" for src in sources_list),
     }
 
 
@@ -229,6 +230,6 @@ def render_market_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"- **{src['source']}**: {src['total']} ofertas · {src['aplicar']} aplicar · score medio {avg_txt}"
         )
-    if any(src["source"] == "adzuna" for src in report["sources"]):
+    if report.get("has_adzuna", any(src["source"] == "adzuna" for src in report["sources"])):
         lines.extend(["", "Incluye datos de Adzuna: publicar cifras derivadas de ellos requiere una licencia de Adzuna."])
     return "\n".join(lines) + "\n"
