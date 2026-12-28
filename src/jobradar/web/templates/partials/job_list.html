@@ -72,6 +72,11 @@
   <a href="/" class="btn mt-4">Quitar filtros</a>
   {% else %}
   <p class="measure text-lg">No hay ofertas de los últimos 30 días. Busca ofertas nuevas o añade una que hayas visto.</p>
+  {% if empty_reasons %}
+  <ul class="measure mt-4 list-disc pl-5 text-soft">
+    {% for text, href in empty_reasons %}<li><a href="{{ href }}" class="link">{{ text }}</a></li>{% endfor %}
+  </ul>
+  {% endif %}
   <a href="/manual" class="btn mt-4">Añadir oferta</a>
   {% endif %}
 </div>

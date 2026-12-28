@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 import re
 import threading
+from collections import Counter
 from urllib.parse import quote_plus, urlencode
 
 import yaml
@@ -240,6 +241,33 @@ def _list_url(filters: dict[str, str], page: int, per_page: int) -> str:
     return f"/?{urlencode(params)}" if params else "/"
 
 
+def explain_empty_list(db: Session, prefs) -> list[tuple[str, str]]:
+    """Causas probables de una lista sin ofertas, cada una con la página donde se arregla."""
+    settings = get_settings()
+    reasons: list[tuple[str, str]] = []
+    if not (settings.adzuna_app_id and settings.adzuna_app_key):
+        reasons.append(("Falta la clave gratuita de Adzuna: sin ella casi todas las ofertas son de puestos tecnológicos.", "/ai"))
+    if prefs.locations.remote_min_preference != "remote" and not prefs.locations.allowed_cities:
+        reasons.append(("No hay ninguna ciudad: las ofertas presenciales o híbridas se descartan.", "/profile"))
+    discarded = db.scalars(select(Job.prefilter_reason).where(Job.scoring_status == "filtered_out")).all()
+    if discarded:
+        causes = Counter(re.split(r":| \(", reason)[0] for reason in discarded if reason).most_common(3)
+        detail = "; ".join(f"{cause} ({count})" for cause, count in causes)
+        noun = "oferta descartada" if len(discarded) == 1 else "ofertas descartadas"
+        reasons.append((f"{len(discarded)} {noun} por tus condiciones: {detail}.", "/profile"))
+    return reasons
+
+
+def _empty_list_context(db: Session, jobs: list[Job]) -> dict:
+    if jobs:
+        return {}
+    try:
+        prefs = load_preferences()
+    except Exception:  # preferences.yaml ilegible: ya se avisa aparte
+        return {}
+    return {"empty_reasons": explain_empty_list(db, prefs)}
+
+
 def _baremo_context(jobs: list[Job]) -> dict:
     """Pesos del baremo y desglose de la nota de cada oferta (solo lectura)."""
     try:
@@ -364,6 +392,7 @@ def dashboard(
             "filters": filters,
             **_pagination_context(filters, total, page, per_page),
             **_baremo_context(jobs),
+            **_empty_list_context(db, jobs),
         }
     )
     return request.app.state.templates.TemplateResponse(request, "dashboard.html", ctx)
@@ -425,6 +454,7 @@ def jobs_partial(
             "is_partial": True,
             **pagination,
             **_baremo_context(jobs),
+            **_empty_list_context(db, jobs),
         },
         headers={"HX-Replace-Url": _list_url(filters, pagination["page"], pagination["per_page"])},
     )

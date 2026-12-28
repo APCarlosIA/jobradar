@@ -17,7 +17,7 @@ from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
 from jobradar.models import GeneratedDoc, Job, LlmUsage, ProjectProposal, SourceRun, SubScoresSchema
-from jobradar.profile.preferences import WeightsConfig
+from jobradar.profile.preferences import WeightsConfig, load_preferences
 from jobradar.scoring.providers.agy_cli import AgyCliProvider
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
@@ -1183,3 +1183,32 @@ def test_connections_page_saves_adzuna_without_showing_it(monkeypatch, tmp_path)
         saved = client.post("/sources", data={"app_id": "mi-id", "app_key": "secreto123"}, follow_redirects=False)
         assert saved.status_code == 303
     assert dotenv_values(env)["ADZUNA_APP_KEY"] == "secreto123"
+
+
+def test_empty_reason_missing_key() -> None:
+    init_db()
+    with get_session_factory()() as db:
+        reasons = routes.explain_empty_list(db, load_preferences())
+    assert [link for text, link in reasons if "Adzuna" in text] == ["/ai"]
+
+
+def test_empty_reason_no_city() -> None:
+    init_db()
+    prefs = load_preferences()
+    prefs.locations.allowed_cities = []
+    with get_session_factory()() as db:
+        reasons = routes.explain_empty_list(db, prefs)
+    assert any("ciudad" in text and link == "/profile" for text, link in reasons)
+
+
+def test_empty_reason_discarded_is_shown_on_the_list() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        with get_session_factory()() as db:
+            db.query(Job).delete()
+            for n in range(3):
+                db.add(Job(source="x", external_id=str(n), dedup_key=f"d{n}", canonical_url=f"https://x.test/{n}",
+                           title="T", company="C", location="L", remote_type="onsite", scoring_status="filtered_out",
+                           prefilter_reason=f"Empresa en lista negra: {n}"))
+            db.commit()
+        page = client.get("/").text
+    assert "3 ofertas descartadas" in page and "Empresa en lista negra (3)" in page
