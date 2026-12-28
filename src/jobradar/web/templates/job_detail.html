@@ -121,6 +121,20 @@
       {% else %}
       <p class="text-soft">No se guardó la descripción. Consúltala en la oferta original.</p>
       {% endif %}
+      {% if job.source in ('adzuna', 'jooble', 'linkedin_email') %}
+      {% if (job.description or '') | length < 600 %}<p class="notice mt-3">Nota con poca información: abre la oferta original.</p>{% endif %}
+      {% if job.scoring_status != 'filtered_out' %}
+      <details class="mt-3">
+        <summary>Pegar el texto completo de la oferta</summary>
+        <form method="post" action="/jobs/{{ job.id }}/description" class="mt-2 max-w-2xl space-y-3">
+          <label class="field"><span>Texto copiado de la oferta original</span>
+            <textarea name="description" rows="8" maxlength="20000" required class="input"></textarea>
+          </label>
+          <button type="submit" class="btn w-full sm:w-auto">Guardar el texto</button>
+        </form>
+      </details>
+      {% endif %}
+      {% endif %}
     </section>
   </div>
 </div>

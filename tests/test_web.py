@@ -1278,3 +1278,47 @@ def test_profile_suggests_catalan_roles() -> None:
         assert "añade el nombre de la provincia" in page and "Administratiu" not in page
         preferences.write_text("target_roles: [Administrativo]\nlocations: {allowed_cities: [Girona]}\n", encoding="utf-8")
         assert "Administratiu" in client.get("/profile").text
+
+
+def _job_from(source: str, status: str = "scored") -> int:
+    with get_session_factory()() as db:
+        job = Job(source=source, external_id=source + status, dedup_key=source + status,
+                  canonical_url=f"https://x.test/{source}/{status}", title="Administrativo", company="C",
+                  location="Madrid", remote_type="onsite", description="Corta", scoring_status=status,
+                  score_total=50.0, score_attempts=2)
+        db.add(job)
+        db.commit()
+        return job.id
+
+
+def _stored(job_id: int) -> tuple[str, str, int]:
+    with get_session_factory()() as db:
+        job = db.get(Job, job_id)
+        return job.description, job.scoring_status, job.score_attempts
+
+
+def test_pasted_text_replaces_a_short_note_and_queues_scoring() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        job_id = _job_from("adzuna")
+        page = client.get(f"/jobs/{job_id}").text
+        assert "Nota con poca información: abre la oferta original" in page
+        assert f'action="/jobs/{job_id}/description"' in page
+        for bad in ("   ", "x" * 20_001):
+            client.post(f"/jobs/{job_id}/description", data={"description": bad})
+            assert _stored(job_id) == ("Corta", "scored", 2)
+        client.post(f"/jobs/{job_id}/description", data={"description": "Texto completo.\r\n" + "y" * 700})
+        description, status, attempts = _stored(job_id)
+        assert description.startswith("Texto completo.\ny") and (status, attempts) == ("pending_score", 0)
+        assert "Nota con poca información" not in client.get(f"/jobs/{job_id}").text
+
+
+def test_pasting_text_is_limited_to_short_sources_that_passed_the_rules() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        other = _job_from("remotive")
+        assert client.post(f"/jobs/{other}/description", data={"description": "x"}).status_code == 400
+        assert "/description" not in client.get(f"/jobs/{other}").text
+        discarded = _job_from("jooble", "filtered_out")
+        assert client.post(f"/jobs/{discarded}/description", data={"description": "x"}).status_code == 400
+        assert "/description" not in client.get(f"/jobs/{discarded}").text

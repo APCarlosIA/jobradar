@@ -582,6 +582,31 @@ def job_detail(
     )
 
 
+# Fuentes que solo dan un extracto: se puede pegar el texto completo
+_SHORT_TEXT_SOURCES = ("adzuna", "jooble", "linkedin_email")
+_MAX_PASTED_CHARS = 20_000
+
+
+@router.post("/jobs/{job_id}/description")
+def save_job_description(job_id: int, description: str = Form(""), db: Session = Depends(get_db)) -> RedirectResponse:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Oferta no encontrada")
+    if job.source not in _SHORT_TEXT_SOURCES or job.scoring_status == "filtered_out":
+        raise HTTPException(status_code=400, detail="En esta oferta no se puede cambiar el texto")
+    text_value = description.replace("\r\n", "\n").strip()
+    if not text_value or len(text_value) > _MAX_PASTED_CHARS:
+        error = "Pega el texto de la oferta, de 20.000 caracteres como mucho. No se ha cambiado nada."
+        return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
+    job.description = text_value
+    if job.scoring_status != "pending_prefilter":  # las reglas se pasan antes que la nota
+        job.scoring_status = "pending_score"
+    job.score_attempts = 0
+    db.commit()
+    msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
+    return RedirectResponse(url=f"/jobs/{job_id}?msg={quote_plus(msg)}", status_code=303)
+
+
 @router.post("/jobs/{job_id}/kanban")
 def quick_update_job_kanban(
     request: Request,
