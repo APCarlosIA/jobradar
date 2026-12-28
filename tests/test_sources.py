@@ -10,7 +10,10 @@ import pytest
 from jobradar.sources.adzuna import AdzunaSource
 from jobradar.config import get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
+from jobradar.ingestion.enrich import enrich_descriptions
 from jobradar.ingestion.pipeline import run_ingestion
+from jobradar.models import Job
+from jobradar.profile.preferences import load_preferences
 from jobradar.sources.ats import ATSSource
 from jobradar.sources.base import RawJob, clean_html
 from jobradar.sources.hackernews import HackerNewsHiringSource
@@ -796,4 +799,47 @@ def test_blocked_regional_source_fails_alone(source, reply, monkeypatch, tmp_pat
     with get_session_factory(db_url)() as db:
         runs = run_ingestion(db, sources=[source(), other])
     assert {run.source_name: run.status for run in runs} == {source.name: "error", "otra": "ok"}
+    get_engine(db_url).dispose()
+
+
+def test_smartrecruiters_text_is_fetched_only_for_offers_worth_it(monkeypatch, tmp_path) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [Madrid]}\n")
+    asked: list[str] = []
+
+    def get(url, **kwargs):
+        asked.append(url.rsplit("/", 1)[1])
+        sections = {"jobDescription": {"text": "<p>Gestionar facturas.</p>"}, "qualifications": {"text": "<p>Excel.</p>"}}
+        status = 404 if url.endswith("/gone") else 200
+        return httpx.Response(status, json={"jobAd": {"sections": sections}}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    db_url = f"sqlite:///{tmp_path / 'e.db'}"
+    init_db(db_url)
+    cases = [("ok", "Administrativo", "pending_prefilter"), ("other", "Soldador", "pending_prefilter"),
+             ("done", "Administrativo", "scored"), ("gone", "Administrativo", "pending_score")]
+    with get_session_factory(db_url)() as db:
+        for ext, title, status in cases:
+            db.add(Job(source="smartrecruiters:Acme", external_id=ext, dedup_key=ext, title=title, company="Acme",
+                       location="Madrid, ES", remote_type="onsite", description="Oficina", scoring_status=status,
+                       posted_at=datetime.now(UTC)))
+        db.commit()
+        assert enrich_descriptions(db, load_preferences()) == 1
+        texts = {job.external_id: job.description for job in db.query(Job)}
+    assert sorted(asked) == ["gone", "ok"]
+    assert "Gestionar facturas." in texts["ok"] and "Excel." in texts["ok"]
+    assert texts["other"] == texts["done"] == texts["gone"] == "Oficina"
+    get_engine(db_url).dispose()
+
+
+def test_enrichment_failure_does_not_break_ingestion(monkeypatch, tmp_path) -> None:
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("jobradar.ingestion.pipeline.enrich_descriptions", broken)
+    source = MagicMock(spec=["fetch", "name"])
+    source.name, source.fetch.return_value = "otra", []
+    db_url = f"sqlite:///{tmp_path / 'f.db'}"
+    init_db(db_url)
+    with get_session_factory(db_url)() as db:
+        assert [run.status for run in run_ingestion(db, sources=[source])] == ["ok"]
     get_engine(db_url).dispose()

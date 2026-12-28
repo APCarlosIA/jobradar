@@ -10,8 +10,10 @@ import logging
 from sqlalchemy.orm import Session
 
 from jobradar.fixtures_loader import purge_sample_fixtures
+from jobradar.ingestion.enrich import enrich_descriptions
 from jobradar.ingestion.dedup import ingest_jobs
 from jobradar.models import SourceRun
+from jobradar.profile.preferences import load_preferences
 from jobradar.sources.adzuna import AdzunaSource
 from jobradar.sources.arbeitnow import ArbeitnowSource
 from jobradar.sources.ats import ATSSource
@@ -115,4 +117,9 @@ def run_ingestion(
                 if on_progress is not None:
                     on_progress(completed, total, src.name)
 
+    try:
+        enrich_descriptions(db, load_preferences())
+    except Exception as exc:  # noqa: BLE001 - completar textos es opcional, la búsqueda ya está guardada
+        db.rollback()
+        logger.warning("No se han podido completar las descripciones: %s", sanitize_error_message(exc))
     return runs
