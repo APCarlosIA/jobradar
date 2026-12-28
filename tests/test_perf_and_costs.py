@@ -54,7 +54,7 @@ def test_gemini_scoring_sets_thinking_budget_zero_8192_tokens_and_counts_thought
 
     gemini = GeminiApiProvider(api_key="fake", model="gemini-2.5-flash", client=_CapturingClient())
     gemini.score_batch("jobs json", system_instruction="SYS")
-    assert captured["config"]["max_output_tokens"] == 8192
+    assert captured["config"]["max_output_tokens"] == 12288
     assert captured["config"]["thinking_config"] == {"thinking_budget": 0}
     assert gemini.last_usage == (1000, 350)
 

@@ -99,7 +99,8 @@ def build_batch_scoring_messages(
         '"razones": ["máx 3 razones concretas"], "riesgos": ["..."], "skills_que_faltan": ["..."], '
         '"veredicto": "aplicar"|"guardar"|"descartar", '
         '"comparacion_actual": "1 frase clara de por qué es mejor o peor que su puesto actual", '
-        '"salario_estimado_min": int|null, "salario_estimado_max": int|null}\n\n'
+        '"salario_estimado_min": int|null, "salario_estimado_max": int|null, '
+        '"de_que_va": "2 o 3 frases sobre lo que hará quien ocupe el puesto, solo con lo que dice la oferta"}\n\n'
         "RÚBRICA ESTRICTA DE SUBPUNTUACIONES (0-100):\n"
         f"1. encaje_tecnico: Mide TANTO coincidencia con el oficio y las herramientas ({want_more}) como ALCANZABILIDAD por seniority "
         f"({prefs.seniority}).\n"

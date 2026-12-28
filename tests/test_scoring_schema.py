@@ -901,3 +901,33 @@ def test_only_local_models_continue_and_only_after_an_invalid_reply(tmp_path, is
         provider = _FailsOnFirstJob(is_local=is_local, batch_size=1)
         assert score_pending_jobs(db, provider, ProfileSummary(profile_hash="h"), Preferences()) == scored
         assert db.get(Job, 1).score_attempts == 1
+
+
+def test_role_summary_is_optional_and_clipped() -> None:
+    base = {"job_id": 1, "score_total": 50, "veredicto": "guardar", "comparacion_actual": "Parecido al actual",
+            "subpuntuaciones": {"encaje_tecnico": 1, "codigo_agentes": 1, "salario_vs_actual": 1,
+                                "remoto_flexibilidad": 1, "crecimiento_producto": 1}}
+    assert JobScoreOutput(**base).de_que_va is None
+    assert len(JobScoreOutput(**base, de_que_va="a" * 5000).de_que_va) == 600
+    assert JobScoreOutput(**base, de_que_va=123).de_que_va is None
+
+
+def test_sqlite_migration_adds_role_summary_to_legacy_jobs(tmp_path) -> None:
+    import sqlite3
+    from sqlalchemy import text
+
+    db_path = tmp_path / "old.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE jobs (id INTEGER PRIMARY KEY, source VARCHAR(80), dedup_key VARCHAR(300) UNIQUE, "
+        "title VARCHAR(250), company VARCHAR(180), location VARCHAR(180), remote_type VARCHAR(30), "
+        "description TEXT, salary_currency VARCHAR(10), salary_is_estimated BOOLEAN, fetched_at DATETIME, "
+        "kanban_status VARCHAR(30), notes TEXT, scoring_status VARCHAR(30))"
+    )
+    conn.commit()
+    conn.close()
+    db_url = f"sqlite:///{db_path}"
+    init_db(db_url)
+    with get_engine(db_url).connect() as c:
+        assert "role_summary" in {row[1] for row in c.execute(text("PRAGMA table_info(jobs)"))}
+    get_engine(db_url).dispose()

@@ -62,6 +62,7 @@ class Job(Base):
     skills_missing_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     verdict: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
     comparison_sentence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    role_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     scored_by_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -232,6 +233,13 @@ class JobScoreOutput(BaseModel):
     comparacion_actual: str = Field(min_length=5)
     salario_estimado_min: int | None = None
     salario_estimado_max: int | None = None
+    de_que_va: str | None = None
+
+    @field_validator("de_que_va", mode="before")
+    @classmethod
+    def clip_role_summary(cls, value: object) -> str | None:
+        """Es un extra: si falta o llega mal, la puntuación vale igual."""
+        return (value.strip()[:600] or None) if isinstance(value, str) else None
 
     @field_validator("salario_estimado_min", "salario_estimado_max")
     @classmethod

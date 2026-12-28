@@ -114,6 +114,12 @@
       {% endfor %}
     </section>
 
+    {% if job.role_summary %}
+    <section>
+      <h2>De qué va el puesto</h2>
+      <p class="measure break-words">{{ job.role_summary }}</p>
+    </section>
+    {% endif %}
     <section>
       <h2>Descripción de la oferta</h2>
       {% if job.description %}

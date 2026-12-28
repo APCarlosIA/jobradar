@@ -92,7 +92,7 @@ def extract_json_array(raw_text: str) -> list[JobScoreOutput]:
     return valid
 
 
-DEFAULT_SCORING_MAX_TOKENS = 8192
+DEFAULT_SCORING_MAX_TOKENS = 12288  # 25 ofertas de unos 400 tokens cada una
 DEFAULT_GENERATION_MAX_TOKENS = 4096  # incluye los tokens de razonamiento en los modelos que razonan
 
 

@@ -303,6 +303,7 @@ def score_pending_jobs(
             job.skills_missing_json = json.dumps(out.skills_que_faltan)
             job.verdict = out.veredicto
             job.comparison_sentence = out.comparacion_actual
+            job.role_summary = out.de_que_va
             job.scored_by_provider = provider.name
             job.scored_at = now
             if (job.salary_min is None or job.salary_is_estimated) and (

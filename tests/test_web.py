@@ -1322,3 +1322,14 @@ def test_pasting_text_is_limited_to_short_sources_that_passed_the_rules() -> Non
         discarded = _job_from("jooble", "filtered_out")
         assert client.post(f"/jobs/{discarded}/description", data={"description": "x"}).status_code == 400
         assert "/description" not in client.get(f"/jobs/{discarded}").text
+
+
+def test_detail_says_what_the_job_is_about_only_when_known() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        job_id = _job_from("himalayas")
+        assert "De qué va el puesto" not in client.get(f"/jobs/{job_id}").text
+        with get_session_factory()() as db:
+            db.get(Job, job_id).role_summary = "Atenderá el teléfono y archivará facturas."
+            db.commit()
+        page = client.get(f"/jobs/{job_id}").text
+    assert "De qué va el puesto" in page and "archivará facturas" in page
