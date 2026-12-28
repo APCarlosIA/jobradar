@@ -7,6 +7,7 @@ import logging
 import threading
 
 from jobradar.db import get_session_factory
+from jobradar.fixtures_loader import source_label
 from jobradar.ingestion.pipeline import run_ingestion
 from jobradar.profile.preferences import load_preferences
 from jobradar.scoring.prefilter import run_prefilter_if_needed
@@ -85,6 +86,10 @@ class RefreshManager:
             )
             if errors:
                 msg += f" Errores en {len(errors)} fuente(s): " + ", ".join(r.source_name for r in errors)
+            # Solo el nombre: el detalle lleva los puestos consultados
+            partial = [source_label(r.source_name) for r in runs if r.status == "ok" and r.error_message]
+            if partial:
+                msg += f" Resultados parciales en {len(partial)} fuente(s): " + ", ".join(partial)
 
             with self._lock:
                 self._state = RefreshState(

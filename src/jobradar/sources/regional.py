@@ -98,9 +98,11 @@ class CastillaLeonSource(RegionalSource):
                     )
                     response.raise_for_status()
                     results = response.json()["results"]
+                    if not isinstance(results, list) or not all(isinstance(item, dict) for item in results):
+                        raise TypeError("Página de ECyL no válida")
                 except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                     last_exc = exc
-                    self.last_errors.append(f"ecyl:{role} ({sanitize_error_message(str(exc))})")
+                    self.last_errors.append(f"ecyl:{role} ({sanitize_error_message(exc)})")
                     break
                 answered = True
                 for item in results:

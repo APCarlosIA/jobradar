@@ -549,6 +549,11 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
 STALE_SCORE = "obsoleta"
 
 
+def has_follow_up(job: Job, has_docs: bool) -> bool:
+    """Lo que la persona ya ha gestionado no se mueve."""
+    return job.kanban_status != "nueva" or bool(job.notes.strip()) or has_docs
+
+
 def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = False) -> tuple[int, int]:
     """Aplica el prefiltro a ofertas `pending_prefilter` (o reevalúa históricas si `recheck_existing`).
 
@@ -567,8 +572,7 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
         if job.scoring_status != "pending_prefilter":
             if job.source == "manual" or job.source.startswith("fixture:"):
                 continue
-            # Lo que la persona ya ha gestionado no se mueve
-            if job.kanban_status != "nueva" or job.notes.strip() or job.id in with_docs:
+            if has_follow_up(job, job.id in with_docs):
                 continue
 
         ok, reason = evaluate_prefilter(job, prefs)

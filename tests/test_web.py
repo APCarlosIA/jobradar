@@ -29,6 +29,7 @@ from jobradar.scoring.prefilter import run_prefilter
 from jobradar.web import routes
 from jobradar.web.ai_settings import check_adzuna, save_source_keys
 from jobradar.web.app import create_app
+from jobradar.web.refresh_manager import RefreshManager
 from jobradar.web.scheduler import get_scheduled_provider
 
 
@@ -1309,24 +1310,22 @@ def _paste_prefs(extra: str = "") -> None:
     )
 
 
-def test_pasted_dealbreaker_discards_the_offer_and_keeps_the_application() -> None:
+def test_pasted_dealbreaker_discards_an_offer_without_follow_up() -> None:
     with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
         client.headers["origin"] = "http://127.0.0.1:8000"
         _paste_prefs("dealbreakers: [turno de noche]\n")
         job_id = _job_from("adzuna", tag="dealbreaker")
         with get_session_factory()() as db:
             job = db.get(Job, job_id)
-            job.kanban_status, job.notes, job.score_hash = "aplicada", "Llamar el lunes", "antiguo"
+            job.score_hash = "antiguo"
             db.commit()
         reply = client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno de noche."})
         assert "no cumple tus condiciones" in reply.text and "Pulsa «Puntuar pendientes»" not in reply.text
         with get_session_factory()() as db:
             job = db.get(Job, job_id)
             assert job.scoring_status == "filtered_out" and "turno de noche" in job.prefilter_reason
-            assert (job.kanban_status, job.notes, job.score_total) == ("aplicada", "Llamar el lunes", 50.0)
+            assert job.score_total == 50.0
             # Si las reglas se relajan, no vuelve con la nota del texto antiguo
-            job.kanban_status, job.notes = "nueva", ""
-            db.commit()
             _paste_prefs()
             run_prefilter(db, load_preferences(), recheck_existing=True)
             assert db.get(Job, job_id).scoring_status == "pending_score"
@@ -1444,3 +1443,55 @@ def test_an_old_score_does_not_return_after_pasting_valid_text() -> None:
                 _paste_prefs(extra)
                 run_prefilter(db, load_preferences(), recheck_existing=True)
                 assert db.get(Job, job_id).scoring_status == expected
+
+
+@pytest.mark.parametrize("follow_up", ["kanban", "notes", "doc"])
+def test_pasted_dealbreaker_changes_nothing_in_a_followed_offer(follow_up: str) -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs("dealbreakers: [turno de noche]\n")
+        job_id = _job_from("adzuna", tag=f"followed-{follow_up}")
+        with get_session_factory()() as db:
+            job = db.get(Job, job_id)
+            job.score_hash = "antiguo"
+            if follow_up == "kanban":
+                job.kanban_status = "aplicada"
+            elif follow_up == "notes":
+                job.notes = "Llamar el lunes"
+            else:
+                db.add(GeneratedDoc(job_id=job_id, doc_type="cover_letter", content_md="Carta", provider="compatible"))
+            db.commit()
+
+        def snapshot() -> tuple:
+            with get_session_factory()() as db:
+                job = db.get(Job, job_id)
+                return (job.description, job.scoring_status, job.score_total, job.score_hash, job.score_attempts,
+                        job.prefilter_reason, job.kanban_status, job.notes, len(job.generated_docs))
+
+        before = snapshot()
+        reply = client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno de noche."})
+        assert "turno de noche" in reply.text and "no se ha cambiado nada" in reply.text
+        assert f'action="/jobs/{job_id}/description"' in reply.text
+        assert snapshot() == before
+
+        client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con horario de mañana."})
+        assert _stored(job_id) == ("Puesto con horario de mañana.", "pending_score", 0)
+
+
+def test_refresh_names_partial_sources_without_their_queries(monkeypatch) -> None:
+    partial = SourceRun(source_name="ecyl", status="ok", inserted_count=1,
+                        error_message="Errores parciales: ecyl:puesto-privado (TypeError: x)")
+    monkeypatch.setattr("jobradar.web.refresh_manager.run_ingestion", lambda db, on_progress=None: [partial])
+    monkeypatch.setattr("jobradar.web.refresh_manager.run_prefilter_if_needed", lambda db, prefs: (0, 0))
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        manager = RefreshManager()
+        manager._run_worker()
+        message = manager.get_state().message
+        assert "Resultados parciales en 1 fuente(s): Castilla y León (ECyL)" in message
+        assert "puesto-privado" not in message
+        with get_session_factory()() as db:
+            db.add(SourceRun(source_name="ecyl", status="ok", inserted_count=1, error_message=partial.error_message,
+                             started_at=datetime.now(UTC) + timedelta(minutes=1)))
+            db.commit()
+        page = client.get("/").text
+    assert "resultados parciales" in page and "puesto-privado" not in page

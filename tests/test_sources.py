@@ -792,6 +792,20 @@ def test_castilla_y_leon_keeps_earlier_pages_when_a_later_one_fails(monkeypatch)
     assert len(source.fetch()) == 100 and source.last_errors
 
 
+@pytest.mark.parametrize("bad", [None, "texto", {"a": 1}, [None], [*_ecyl_records("León", 500, 1), "roto"]])
+def test_castilla_y_leon_keeps_earlier_pages_when_a_later_one_is_malformed(bad, monkeypatch) -> None:
+    _ecyl_pages(monkeypatch, lambda offset: (200, bad if offset else _ecyl_records("León", 0, 100)))
+    source = CastillaLeonSource()
+    assert len(source.fetch()) == 100 and "TypeError" in source.last_errors[0]
+
+
+@pytest.mark.parametrize("bad", [None, [None]])
+def test_castilla_y_leon_fails_when_the_first_page_is_malformed(bad, monkeypatch) -> None:
+    _ecyl_pages(monkeypatch, lambda offset: (200, bad))
+    with pytest.raises(TypeError, match="Página de ECyL no válida"):
+        CastillaLeonSource().fetch()
+
+
 def test_castilla_y_leon_stops_paging_and_says_so(monkeypatch) -> None:
     offsets = _ecyl_pages(monkeypatch, lambda offset: (200, _ecyl_records("Burgos", 0, 100)))
     source = CastillaLeonSource()

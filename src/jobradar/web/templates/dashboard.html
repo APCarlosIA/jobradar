@@ -29,7 +29,7 @@
     <summary>Última búsqueda: {{ recent_runs[0].started_at.strftime('%d/%m/%Y') }}</summary>
     <ul class="measure flex flex-wrap gap-x-5 gap-y-1 pb-2">
       {% for r in recent_runs if r.status == 'ok' %}
-      <li>{{ r.source_name }}: {{ r.inserted_count }} nuevas{% if r.error_message %} ({{ r.error_message | truncate(160) }}){% endif %}</li>
+      <li>{{ r.source_name }}: {{ r.inserted_count }} nuevas{% if r.error_message %} (resultados parciales){% endif %}</li>
       {% endfor %}
     </ul>
   </details>
