@@ -36,7 +36,7 @@
           ],
           "allow_remote_spain": true,
           "allow_remote_eu": false,
-          "remote_min_preference": "hybrid"
+          "remote_min_preference": "onsite"
         },
         "salary": {
           "current_gross_eur": 19000,
@@ -210,7 +210,7 @@
           ],
           "allow_remote_spain": true,
           "allow_remote_eu": false,
-          "remote_min_preference": "hybrid"
+          "remote_min_preference": "onsite"
         },
         "salary": {
           "current_gross_eur": 25000,

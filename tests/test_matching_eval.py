@@ -46,6 +46,9 @@ def test_matching_suite_has_required_scenarios() -> None:
         offers = {o.scenario: o for o in profile.offers}
         assert len(profile.offers) == 4
         assert set(offers) == SCENARIOS
+        rank = {"onsite": 0, "hybrid": 1, "remote": 2}  # «aplicar» no puede contradecir la modalidad mínima del prompt
+        minimum = rank[profile.preferences.locations.remote_min_preference]
+        assert all(rank[o.remote_type] >= minimum for o in profile.offers if "aplicar" in o.full.expected_verdicts)
         literals = [alt.casefold() for role in profile.preferences.target_roles for alt in role_alternatives(role)]
         assert any(
             o.qualified_on_full_text and not any(lit in GENDER_MARK_RE.sub("", o.title).casefold() for lit in literals) for o in profile.offers
