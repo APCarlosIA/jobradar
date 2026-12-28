@@ -6,7 +6,7 @@ English version: [README.en.md](README.en.md)
 
 Job Radar reúne ofertas de empleo de varias fuentes, descarta las que no cumplen tus condiciones y puntúa el resto de 0 a 100 con la IA que elijas, según tu CV y lo que buscas. También redacta borradores de carta y de CV para cada oferta.
 
-Se ejecuta en tu ordenador y se usa desde el navegador. Sirve para cualquier profesión, aunque hoy casi todas las fuentes son de tecnología. Está pensado para buscar trabajo en España o en remoto dentro de la UE.
+Se ejecuta en tu ordenador y se usa desde el navegador. Sirve para cualquier profesión. Fuera de la tecnología, lo que más ofertas aporta es la clave gratuita de Adzuna: sin ella puedes quedarte sin ninguna. Está pensado para buscar trabajo en España o en remoto dentro de la UE.
 
 ![Lista de ofertas con su nota, el desglose por criterio y el estado de cada una](docs/img/dashboard.png)
 
@@ -17,7 +17,7 @@ Se ejecuta en tu ordenador y se usa desde el navegador. Sirve para cualquier pro
 
 </details>
 
-Las capturas usan un perfil ficticio y las [ofertas de ejemplo](fixtures/sample_jobs.json) que trae la aplicación.
+Las capturas usan un perfil y unas ofertas inventados.
 
 ## Instalación
 
@@ -43,7 +43,7 @@ Tus datos están en `~/.joboffers`: perfil, base de datos y claves. Desinstalar 
 
 1. `joboffers` abre el navegador en la página **Perfil**. Escribe tu nombre (se usa para ocultarlo), los puestos que buscas y tus ciudades. Añade el CV en PDF o como texto.
 2. Si quieres, añade tu LinkedIn: el PDF que exporta la propia web o el texto copiado.
-3. En **IA**, elige una opción, guarda y pulsa **Probar conexión**.
+3. En **Conexiones**, elige una opción, guarda y pulsa **Probar conexión**.
 4. En **Ofertas**, pulsa **Buscar ofertas nuevas**. La búsqueda sigue en segundo plano mientras usas la aplicación.
 5. Pulsa **Puntuar pendientes**. Se puntúa por lotes; si quedan ofertas, vuelve a pulsar.
 
@@ -59,7 +59,7 @@ Al principio verás cinco ofertas de ejemplo. Desaparecen cuando una búsqueda t
 | Otra API compatible con OpenAI, como [OpenAI](https://developers.openai.com/api/docs/pricing) o [Claude](https://platform.claude.com/docs/en/about-claude/pricing) | De pago por uso en OpenAI y Claude, aparte de sus suscripciones | El servidor de la dirección que escribas |
 | Modelo local, con Ollama o LM Studio | Sin coste por uso | Nadie: no sale de tu equipo |
 
-**Si la prueba falla por el modelo**, cambia su nombre en la página **IA**. Los proveedores retiran modelos y el que viene escrito puede haber caducado. Consulta los retirados y sus sustitutos en [Gemini](https://aistudio.google.com/docs/deprecations) o en [Groq](https://console.groq.com/docs/deprecations).
+**Si la prueba falla por el modelo**, cambia su nombre en la página **Conexiones**. Los proveedores retiran modelos y el que viene escrito puede haber caducado. Consulta los retirados y sus sustitutos en [Gemini](https://aistudio.google.com/docs/deprecations) o en [Groq](https://console.groq.com/docs/deprecations).
 
 **OpenAI y Claude** necesitan una clave de API. Las direcciones son `https://api.openai.com/v1` y `https://api.anthropic.com/v1/`. Anthropic ofrece esta última [para hacer pruebas](https://platform.claude.com/docs/en/api/openai-sdk), no como solución a largo plazo.
 
@@ -71,7 +71,7 @@ Un lote de ofertas no cabe en un contexto pequeño, y el modelo podría recibir 
 OLLAMA_CONTEXT_LENGTH=16384 ollama serve
 ```
 
-En su aplicación de escritorio, el contexto se cambia en los ajustes. Después, en **IA**, elige el modelo local con la dirección `http://127.0.0.1:11434/v1` y el nombre que muestra `ollama list`. La prueba de conexión comprueba que un texto largo llega entero.
+En su aplicación de escritorio, el contexto se cambia en los ajustes. Después, en **Conexiones**, elige el modelo local con la dirección `http://127.0.0.1:11434/v1` y el nombre que muestra `ollama list`. La prueba de conexión comprueba que un texto largo llega entero.
 
 Los [modelos «cloud» de Ollama](https://docs.ollama.com/cloud) se ejecutan en sus servidores aunque la dirección sea local: con ellos tu perfil sí sale de tu equipo.
 
@@ -87,21 +87,24 @@ Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas 
 
 **Qué no se oculta.** El resto de esos textos. En particular, los enlaces a GitHub con tu usuario, aunque contenga tu nombre, otras webs y nombres de usuario, los apodos, las direcciones de otros países y las direcciones con un formato poco habitual o repartidas en varias líneas. Una parte suelta del nombre que tiene menos de cuatro letras («Ana») o es una palabra corriente («Rosa») solo se oculta si empieza por mayúscula. Tus preferencias se envían tal como las escribes: sueldos, ciudad, puesto actual y el resto. Sin tu nombre en el perfil la IA no se usa, porque no se podría ocultar. Si pones a mano `anonymize.enabled: false` en `preferences.yaml`, no se oculta nada.
 
-**Qué reciben las fuentes.** Jobicy recibe los puestos o tecnologías que buscas. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. Ninguna recibe tu CV.
+**Qué reciben las fuentes.** Jobicy recibe los puestos o tecnologías que buscas. También Adzuna, Jooble, InfoJobs y JSearch si pones sus claves; algunas reciben además tus ciudades. La API de Castilla y León recibe tus puestos; de Feina Activa se descarga el listado entero y se filtra en tu equipo. Ninguna recibe tu CV.
 
 **Gemini.** En el nivel gratuito, Google puede usar lo que envías para mejorar sus productos. En el Espacio Económico Europeo, Suiza y Reino Unido no: allí aplica al nivel gratuito las reglas de datos del servicio de pago. También exige el servicio de pago a quien ofrece aplicaciones con su API a usuarios de esos países. Comprueba tu caso en sus [condiciones](https://aistudio.google.com/docs/terms).
 
-**En tu equipo.** Instalada sin Docker, la aplicación solo atiende en `127.0.0.1`. Las claves que guardas en la página **IA** van a un archivo `.env` que solo puede leer tu usuario, sin cifrar.
+**En tu equipo.** Instalada sin Docker, la aplicación solo atiende en `127.0.0.1`. Las claves que guardas en la página **Conexiones** van a un archivo `.env` que solo puede leer tu usuario, sin cifrar.
 
 ## Fuentes de ofertas
 
 | Tipo | Fuentes |
 | --- | --- |
 | Sin registro | Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads y Hacker News |
+| Empleo público autonómico | [Castilla y León](https://datosabiertos.jcyl.es) (ECyL) y Cataluña ([Feina Activa](https://feinaactiva.gencat.cat)). Solo si entre tus ciudades hay una provincia de esa comunidad o su nombre |
 | Portales de empresas | Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable y Personio, para las empresas de [`config/companies.yaml`](config/companies.yaml) |
 | Con clave propia | Adzuna, Jooble, InfoJobs y JSearch. Se guardan en la página **Conexiones**, con una guía para cada una |
 | Tu correo | Alertas de empleo de LinkedIn |
 | A mano | Cualquier oferta, con su dirección o su texto |
+
+Escribe las provincias por su nombre: «León» incluye sus municipios. En Cataluña muchas ofertas están en catalán, así que añade el puesto también en catalán.
 
 Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos como `.eml` en `~/.joboffers/inbox` (crea la carpeta si no existe) o configura el acceso IMAP.
 
@@ -127,6 +130,9 @@ Dentro del contenedor, `127.0.0.1` es el propio contenedor, no tu equipo. Por es
 ## Limitaciones
 
 - La nota es la opinión de un modelo sobre un texto. Sirve para ordenar, no para decidir por ti.
+- Las otras comunidades no están: no se ha encontrado una fuente abierta utilizable. Las ofertas genéricas de Castilla y León a veces solo traen el título y un enlace.
+- Adzuna, Jooble y las alertas de LinkedIn dan solo un extracto; en la ficha puedes pegar el texto completo y volver a puntuar.
+- Las ubicaciones de fuera de España y la puntuación con suscripciones de Codex o Claude aún no están.
 - Muchas ofertas no publican salario. La IA lo estima y aparece como «(estimado)».
 - La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos. Sin ese límite van los enlaces a GitHub, al redactar documentos y proponer proyectos, y las ocho primeras líneas de tus proyectos, al proponer otros.
 - Las cartas y los CV son borradores. Se le pide que no invente experiencia y la ficha avisa si detecta tecnologías de la oferta que no figuran en tu perfil, pero es una comprobación por términos: revisa siempre el texto antes de enviarlo.

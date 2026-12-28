@@ -4,9 +4,9 @@ Versión en español: [README.md](README.md)
 
 [![CI](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/APCarlosIA/jobradar/actions/workflows/ci.yml)
 
-Job Radar aggregates job listings from 8 open feeds, 7 company ATS platforms and 4 optional job APIs, filters out hard mismatches locally, and scores the remaining roles from 0 to 100 against your CV and preferences using the LLM provider you choose. It also drafts tailored cover letters, adapted CVs, and learning plans for missing skills.
+Job Radar aggregates job listings from 8 open feeds, 2 regional public employment services, 7 company ATS platforms and 4 optional job APIs, filters out hard mismatches locally, and scores the remaining roles from 0 to 100 against your CV and preferences using the LLM provider you choose. It also drafts tailored cover letters, adapted CVs, and learning plans for missing skills.
 
-It runs locally on your machine (`127.0.0.1`) through a browser UI. It works for any profession, though most built-in zero-key sources focus on tech. Geographic eligibility defaults target Spain and EU-remote roles.
+It runs locally on your machine (`127.0.0.1`) through a browser UI. It works for any profession. Outside tech, the free Adzuna key is what brings most offers: without it you may get none. Geographic eligibility defaults target Spain and EU-remote roles.
 
 ![Offer dashboard showing weighted scores, criterion breakdown, and application tracking](docs/img/dashboard.png)
 
@@ -17,7 +17,7 @@ It runs locally on your machine (`127.0.0.1`) through a browser UI. It works for
 
 </details>
 
-Screenshots use a fictional profile and the bundled [sample offers](fixtures/sample_jobs.json) (UI labels are in Spanish).
+Screenshots use an invented profile and offers (UI labels are in Spanish).
 
 ## Installation
 
@@ -43,7 +43,7 @@ User data lives in `~/.joboffers` (`0700` directory, `0600` `.env`): profile, SQ
 
 1. `joboffers` opens the browser on **Perfil** (`/profile`). Enter your full name (used exclusively to redact it locally), target roles, and allowed cities. Upload a text-based PDF CV or paste your CV text.
 2. Optionally upload your exported LinkedIn PDF or paste its text.
-3. On **IA** (`/ai`), choose your LLM provider, save, and click **Probar conexión** (Test connection).
+3. On **Conexiones** (`/ai`), choose your LLM provider, save, and click **Probar conexión** (Test connection).
 4. On **Ofertas** (`/`), click **Buscar ofertas nuevas**. Ingestion runs in the background while you browse.
 5. Click **Puntuar pendientes** to score offers in batches.
 
@@ -136,19 +136,20 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 
 **What is not redacted.** Everything else in those texts, including postal addresses in non-Spanish formats, GitHub links with your username (even if it contains your name), other websites and handles, nicknames, and addresses in unusual formats or split across lines. A standalone name part shorter than four letters ("Ana") or that is also a common word ("Rosa") is redacted only when capitalized. Your preferences are sent as written: salaries, city, current role and the rest. Without your name in the profile the AI is not used, because it could not be redacted. Setting `anonymize.enabled: false` by hand in `preferences.yaml` turns all of this redaction off.
 
-**What the job sources receive.** Jobicy receives the roles or technologies you search for. So do Adzuna, Jooble, InfoJobs and JSearch if you add their keys; some also receive your cities. None receives your CV.
+**What the job sources receive.** Jobicy receives the roles or technologies you search for. So do Adzuna, Jooble, InfoJobs and JSearch if you add their keys; some also receive your cities. The Castilla y León API receives your roles; the whole Feina Activa list is downloaded and filtered on your machine. None receives your CV.
 
 **Gemini.** On the free tier, Google may use what you send to improve its products. This does not apply in the European Economic Area, Switzerland or the UK, where the paid-service data rules cover the free tier. Google also requires the paid service from anyone offering applications built on its API to users in those countries. Check your case in its [terms](https://aistudio.google.com/docs/terms).
 
 **Antigravity CLI.** Its [terms](https://antigravity.google/terms), checked on 27 December 2026, allow non-interactive use of the CLI. They forbid using its credentials outside the official program, or turning it into a mere relay to reach the model from another system; breaking them may get your access suspended. Google may also use what you send to improve its products unless you opt out in the settings. Read the terms and decide whether your use fits; this project cannot guarantee it.
 
-**On your machine.** Installed natively, the app listens only on `127.0.0.1`. Keys saved on the **IA** page go to an unencrypted `.env` file that only your user can read.
+**On your machine.** Installed natively, the app listens only on `127.0.0.1`. Keys saved on the **Conexiones** page go to an unencrypted `.env` file that only your user can read.
 
 ## Job Sources
 
 | Category | Sources |
 | --- | --- |
 | Open feeds (no API key) | Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads, Hacker News |
+| Regional public employment | Castilla y León (ECyL) and Catalonia (Feina Activa), only when your cities include one of their provinces |
 | Company ATS portals | Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio (configured in [`config/companies.yaml`](config/companies.yaml)) |
 | Optional API keys | Adzuna, Jooble, InfoJobs, JSearch (save them on the **Conexiones** page, which has a guide for each) |
 | Email alerts | LinkedIn job alert `.eml` files in `~/.joboffers/inbox` or IMAP (no LinkedIn scraping) |
@@ -168,6 +169,9 @@ Inside the container `127.0.0.1` refers to the container itself, so install nati
 ## Limitations
 
 - Scores reflect an LLM's judgment over job text — use them to prioritize reading, not as an automated rejection decision.
+- Other Spanish regions are not covered. Some Castilla y León offers carry only a title and a link.
+- Adzuna, Jooble and LinkedIn alerts give an excerpt; you can paste the full text on the offer page and re-score.
+- Locations outside Spain and scoring with Codex or Claude subscriptions are not available yet.
 - Unlisted salaries are estimated by the model and labeled `(estimado)`.
 - Context caps per call: 4,500 chars for CV, 2,500 for LinkedIn, 2,500 for projects (GitHub URLs and the first 8 project lines are preserved separately for generation).
 - Local PII redaction and draft grounding checks are pattern-based heuristics: always inspect your CV and generated drafts before submitting an application.
