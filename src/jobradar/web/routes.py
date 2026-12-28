@@ -1234,6 +1234,9 @@ def _ai_view(
         "opened": opened or (current if ready else ""),
         "hidden_vars": hidden_by_system(),
         "has_adzuna": bool(settings.adzuna_app_id and settings.adzuna_app_key),
+        "has_jooble": bool(settings.jooble_api_key),
+        "has_infojobs": bool(settings.infojobs_client_id and settings.infojobs_client_secret),
+        "has_rapidapi": bool(settings.rapidapi_key),
         "banner_message": msg or None,
         "error": error or None,
         **extra,
@@ -1293,20 +1296,40 @@ def ai_test(request: Request) -> HTMLResponse:
 
 
 @router.post("/sources", response_model=None)
-def sources_save(request: Request, app_id: str = Form(""), app_key: str = Form("")) -> HTMLResponse | RedirectResponse:
+def sources_save(
+    request: Request,
+    app_id: str = Form(""),
+    app_key: str = Form(""),
+    jooble_key: str = Form(""),
+    infojobs_id: str = Form(""),
+    infojobs_secret: str = Form(""),
+    rapidapi_key: str = Form(""),
+) -> HTMLResponse | RedirectResponse:
     settings = get_settings()
-    values = {
-        name: value.strip()
-        for name, value in (("ADZUNA_APP_ID", app_id), ("ADZUNA_APP_KEY", app_key))
-        if value.strip()
+    typed = {
+        "ADZUNA_APP_ID": app_id,
+        "ADZUNA_APP_KEY": app_key,
+        "JOOBLE_API_KEY": jooble_key,
+        "INFOJOBS_CLIENT_ID": infojobs_id,
+        "INFOJOBS_CLIENT_SECRET": infojobs_secret,
+        "RAPIDAPI_KEY": rapidapi_key,
     }
+    # Casilla en blanco: se conserva lo guardado
+    values = {name: value.strip() for name, value in typed.items() if value.strip()}
+    pairs = (
+        ("Adzuna", "el ID y la clave", ("ADZUNA_APP_ID", "ADZUNA_APP_KEY")),
+        ("InfoJobs", "el Client ID y el Client secret", ("INFOJOBS_CLIENT_ID", "INFOJOBS_CLIENT_SECRET")),
+    )
     try:
-        if not (app_id.strip() or settings.adzuna_app_id) or not (app_key.strip() or settings.adzuna_app_key):
-            raise ProviderError("Hacen falta las dos cosas: el ID y la clave de Adzuna.")
+        if not values:
+            raise ProviderError("No has escrito ninguna clave.")
+        for label, both, names in pairs:
+            if any(n in values for n in names) and not all(n in values or getattr(settings, n.lower()) for n in names):
+                raise ProviderError(f"Hacen falta las dos cosas de {label}: {both}.")
         save_source_keys(values, ENV_FILE)
     except ProviderError as exc:
-        return _ai_view(request, sources_error=f"{exc} Vuelve a escribirlos.", status=400)
-    msg = "Adzuna guardada. Pulsa «Probar Adzuna» y después busca ofertas."
+        return _ai_view(request, sources_error=f"{exc} Vuelve a escribirlo.", status=400)
+    msg = "Claves guardadas. Busca ofertas para usarlas."
     return RedirectResponse(url=f"/ai?msg={quote_plus(msg)}", status_code=303)
 
 

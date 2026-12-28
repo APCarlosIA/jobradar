@@ -245,7 +245,7 @@ def test_ai_page_explains_where_the_profile_goes(client) -> None:
     for text in ("no con la suscripción", "cloud", LOCAL, "http://127.0.0.1:1234/v1"):
         assert text in html
     assert "<script>" not in html and "style=" not in html and "onclick" not in html
-    assert html.count('type="password"') == 5 and html.count('autocomplete="off"') == 6  # 4 de IA y las de Adzuna
+    assert html.count('type="password"') == 8 and html.count('autocomplete="off"') == 10  # 4 de IA, Adzuna y las otras fuentes
     assert "Conectar una IA" in client.get("/").text
 
 

@@ -14,7 +14,7 @@ _HOME = Path(tempfile.mkdtemp(prefix="joboffers-tests-")).resolve()
 os.environ["JOBOFFERS_HOME"] = str(_HOME)
 for _name in list(os.environ):
     _key = _name.upper()
-    if _key.startswith("LLM_") or _key.endswith("_API_KEY") or _key in {"DEFAULT_LLM_PROVIDER", "DATABASE_URL", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"}:
+    if _key.startswith("LLM_") or _key.endswith("_API_KEY") or _key in {"DEFAULT_LLM_PROVIDER", "DATABASE_URL", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", "INFOJOBS_CLIENT_ID", "INFOJOBS_CLIENT_SECRET", "RAPIDAPI_KEY"}:
         del os.environ[_name]
 
 from jobradar.config import get_settings  # noqa: E402

@@ -99,7 +99,7 @@ Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas 
 | --- | --- |
 | Sin registro | Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads y Hacker News |
 | Portales de empresas | Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable y Personio, para las empresas de [`config/companies.yaml`](config/companies.yaml) |
-| Con clave propia | Adzuna, Jooble, InfoJobs y JSearch |
+| Con clave propia | Adzuna, Jooble, InfoJobs y JSearch. Se guardan en la página **Conexiones**, con una guía para cada una |
 | Tu correo | Alertas de empleo de LinkedIn |
 | A mano | Cualquier oferta, con su dirección o su texto |
 
@@ -107,7 +107,7 @@ Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos
 
 ## Más ajustes
 
-Las claves de las fuentes, el correo, los avisos por Telegram y la búsqueda automática se configuran en `~/.joboffers/.env`; créalo si no existe. [`.env.example`](.env.example) explica cada variable. Reinicia la aplicación después de cambiarlo.
+Las claves de las fuentes se guardan desde **Conexiones**. Esas claves, el correo, los avisos por Telegram y la búsqueda automática se configuran en `~/.joboffers/.env`; créalo si no existe. [`.env.example`](.env.example) explica cada variable. Reinicia la aplicación después de cambiarlo.
 
 La búsqueda automática (`AUTO_REFRESH_ENABLED=true`) funciona mientras la aplicación está abierta y puntúa con la IA elegida. Se repite cada 6 horas, y la primera llega pasado ese tiempo, no al arrancar; `AUTO_REFRESH_HOURS` lo cambia. Con `agy` busca ofertas, pero no las puntúa. Los avisos se envían después de cada búsqueda automática, si hay ofertas que avisar.
 

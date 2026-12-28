@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 import jobradar.db as db_mod
+from jobradar.config import Settings
 from jobradar.config import RESOURCE_DIR, get_settings
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.fixtures_loader import load_sample_fixtures_if_empty
@@ -1333,3 +1334,22 @@ def test_detail_says_what_the_job_is_about_only_when_known() -> None:
             db.commit()
         page = client.get(f"/jobs/{job_id}").text
     assert "De qué va el puesto" in page and "archivará facturas" in page
+
+
+def test_connections_page_guides_the_other_keys_without_showing_them(monkeypatch, tmp_path) -> None:
+    env = tmp_path / ".env"
+    monkeypatch.setattr(routes, "ENV_FILE", env)
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        page = client.get("/ai").text
+        for link in ("jooble.org/api/about", "developer.infojobs.net", "rapidapi.com"):
+            assert link in page
+        data = {"jooble_key": "jooble-secreto", "infojobs_id": "ij-id", "infojobs_secret": "ij-secreto",
+                "rapidapi_key": "rapid-secreto"}
+        saved = client.post("/sources", data=data, follow_redirects=False)
+        assert saved.status_code == 303
+        monkeypatch.setattr(routes, "get_settings", lambda: Settings(_env_file=env))
+        page = client.get("/ai").text
+    assert dotenv_values(env) == {"JOOBLE_API_KEY": "jooble-secreto", "INFOJOBS_CLIENT_ID": "ij-id",
+                                  "INFOJOBS_CLIENT_SECRET": "ij-secreto", "RAPIDAPI_KEY": "rapid-secreto"}
+    assert "secreto" not in page and page.count("Guardad") >= 4

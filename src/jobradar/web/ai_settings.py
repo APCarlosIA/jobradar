@@ -22,7 +22,9 @@ AI_VARS = frozenset({
     "DEFAULT_LLM_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL", "GROQ_API_KEY", "GROQ_MODEL", "AGY_MODEL",
     "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL",
 })
-SOURCE_VARS = frozenset({"ADZUNA_APP_ID", "ADZUNA_APP_KEY"})
+SOURCE_VARS = frozenset(
+    {"ADZUNA_APP_ID", "ADZUNA_APP_KEY", "JOOBLE_API_KEY", "INFOJOBS_CLIENT_ID", "INFOJOBS_CLIENT_SECRET", "RAPIDAPI_KEY"}
+)
 _PROVIDERS = {"gemini", "groq", "agy", "compatible"}
 _KEY_LIKE = re.compile(r"(?<![A-Za-z0-9])(?:sk-|gsk_|AIza)[\w-]{16,}")  # OpenAI y Claude, Groq, Google
 _save_lock = threading.Lock()

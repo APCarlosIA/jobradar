@@ -150,7 +150,7 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 | --- | --- |
 | Open feeds (no API key) | Arbeitnow, RemoteOK, Remotive, Himalayas, We Work Remotely, Jobicy, Working Nomads, Hacker News |
 | Company ATS portals | Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable, Personio (configured in [`config/companies.yaml`](config/companies.yaml)) |
-| Optional API keys | Adzuna, Jooble, InfoJobs, JSearch |
+| Optional API keys | Adzuna, Jooble, InfoJobs, JSearch (save them on the **Conexiones** page, which has a guide for each) |
 | Email alerts | LinkedIn job alert `.eml` files in `~/.joboffers/inbox` or IMAP (no LinkedIn scraping) |
 | Manual | Paste any job URL or description at `/manual` |
 
