@@ -720,6 +720,7 @@ def test_adzuna_predicted_salary_is_not_stored(monkeypatch) -> None:
     )
     jobs = AdzunaSource().fetch()
     assert [(job.salary_min, job.salary_max) for job in jobs] == [(None, None), (20000, 25000)]
+    assert [job.salary_predicted for job in jobs] == [True, False]
 
 
 def _regional_prefs(text: str) -> None:
@@ -758,6 +759,44 @@ def test_castilla_y_leon_keeps_only_matching_offers(monkeypatch) -> None:
     ]
     assert jobs[0].description == "Tareas de oficina." and jobs[0].salary_min is None
     assert 'search(titulo,"Administrativo A")' in sent[0]["where"] and "fecha_publicacion>=" in sent[0]["where"]
+
+
+def _ecyl_pages(monkeypatch, page) -> list[int]:
+    _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [León]}\n")
+    offsets: list[int] = []
+
+    def get(url, params, **kwargs):
+        offsets.append(params.get("offset", 0))
+        status, results = page(offsets[-1])
+        return httpx.Response(status, json={"results": results}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+    return offsets
+
+
+def _ecyl_records(province: str, first: int, count: int) -> list[dict]:
+    return [{"identificador": str(i), "titulo": "Administrativo", "provincia": province,
+             "fecha_publicacion": _TODAY.strftime("%Y-%m-%d")} for i in range(first, first + count)]
+
+
+def test_castilla_y_leon_finds_the_province_past_the_first_page(monkeypatch) -> None:
+    offsets = _ecyl_pages(monkeypatch, lambda offset: (
+        200, _ecyl_records("Burgos", 0, 100) if offset == 0 else _ecyl_records("León", 100, 1)))
+    assert [job.external_id for job in CastillaLeonSource().fetch()] == ["100"]
+    assert offsets == [0, 100]
+
+
+def test_castilla_y_leon_keeps_earlier_pages_when_a_later_one_fails(monkeypatch) -> None:
+    _ecyl_pages(monkeypatch, lambda offset: (500, []) if offset else (200, _ecyl_records("León", 0, 100)))
+    source = CastillaLeonSource()
+    assert len(source.fetch()) == 100 and source.last_errors
+
+
+def test_castilla_y_leon_stops_paging_and_says_so(monkeypatch) -> None:
+    offsets = _ecyl_pages(monkeypatch, lambda offset: (200, _ecyl_records("Burgos", 0, 100)))
+    source = CastillaLeonSource()
+    assert source.fetch() == [] and offsets == list(range(0, 1000, 100))
+    assert "1000" in source.last_errors[0]
 
 
 def test_feina_activa_keeps_only_published_matching_offers(monkeypatch) -> None:

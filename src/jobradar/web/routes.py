@@ -48,7 +48,7 @@ from jobradar.profile.preferences import (
     load_preferences,
     save_preferences,
 )
-from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed
+from jobradar.scoring.prefilter import run_prefilter, run_prefilter_if_needed, evaluate_prefilter, STALE_SCORE
 from jobradar.scoring.providers import configured_providers, default_provider_name, get_provider, is_default_configured, provider_label
 from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.scorer import (
@@ -589,29 +589,36 @@ _MAX_PASTED_CHARS = 20_000
 
 @router.post("/jobs/{job_id}/description")
 def save_job_description(job_id: int, description: str = Form(""), db: Session = Depends(get_db)) -> RedirectResponse:
-    job = db.get(Job, job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Oferta no encontrada")
-    if job.source not in _SHORT_TEXT_SOURCES or job.scoring_status == "filtered_out":
-        raise HTTPException(status_code=400, detail="En esta oferta no se puede cambiar el texto")
     text_value = description.replace("\r\n", "\n").strip()
-    if not text_value or len(text_value) > _MAX_PASTED_CHARS:
-        error = "Pega el texto de la oferta, de 20.000 caracteres como mucho. No se ha cambiado nada."
-        return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
-    # Sin el candado, una puntuación en marcha taparía el texto nuevo con la nota del antiguo
+    # Sin el candado, una búsqueda o puntuación en marcha taparía el texto nuevo o su descarte
     if not pipeline_lock.acquire(blocking=False):
         busy = "Hay una búsqueda o puntuación en curso; espera a que termine y vuelve a pegar el texto."
         return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(busy)}", status_code=303)
     try:
-        db.refresh(job)  # la puntuación pudo terminar entre la lectura y el candado
+        job = db.get(Job, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Oferta no encontrada")
+        if job.source not in _SHORT_TEXT_SOURCES or job.scoring_status == "filtered_out":
+            raise HTTPException(status_code=400, detail="En esta oferta no se puede cambiar el texto")
+        if not text_value or len(text_value) > _MAX_PASTED_CHARS:
+            error = "Pega el texto de la oferta, de 20.000 caracteres como mucho. No se ha cambiado nada."
+            return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
+        prefs = load_preferences()
         job.description = text_value
-        if job.scoring_status != "pending_prefilter":  # las reglas se pasan antes que la nota
-            job.scoring_status = "pending_score"
         job.score_attempts = 0
+        ok, reason = evaluate_prefilter(job, prefs)
+        job.prefilter_reason = reason
+        if not ok:
+            job.scoring_status = "filtered_out"
+            job.score_hash = STALE_SCORE  # la nota es del texto anterior: si vuelve a pasar las reglas, se puntúa de nuevo
+            msg = f"Texto guardado. Con él, la oferta no cumple tus condiciones y no se puntuará: {reason}"
+        else:
+            if job.scoring_status != "pending_prefilter":
+                job.scoring_status = "pending_score"
+            msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
         db.commit()
     finally:
         pipeline_lock.release()
-    msg = "Texto guardado. Pulsa «Puntuar pendientes» en Ofertas para actualizar la nota."
     return RedirectResponse(url=f"/jobs/{job_id}?msg={quote_plus(msg)}", status_code=303)
 
 

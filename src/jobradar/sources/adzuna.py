@@ -74,7 +74,8 @@ class AdzunaSource(JobSource):
                     continue
                 desc = clean_html(str(item.get("description") or ""))
                 # Un salario predicho por Adzuna no es el de la oferta: no se guarda
-                if str(item.get("salary_is_predicted")) == "1":
+                predicted = str(item.get("salary_is_predicted")) == "1"
+                if predicted:
                     item = {**item, "salary_min": None, "salary_max": None}
                 jobs.append(
                     RawJob(
@@ -89,6 +90,7 @@ class AdzunaSource(JobSource):
                         salary_min=int(item["salary_min"]) if item.get("salary_min") else None,
                         salary_max=int(item["salary_max"]) if item.get("salary_max") else None,
                         salary_currency="EUR",
+                        salary_predicted=predicted,
                         posted_at=parse_datetime(item.get("created")),
                     )
                 )

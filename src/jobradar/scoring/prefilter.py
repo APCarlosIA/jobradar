@@ -545,6 +545,10 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
     return False, f"No coincide con tus puestos objetivo{suffix}"
 
 
+# En `score_hash`: la nota es de un texto o salario que la oferta ya no tiene
+STALE_SCORE = "obsoleta"
+
+
 def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = False) -> tuple[int, int]:
     """Aplica el prefiltro a ofertas `pending_prefilter` (o reevalúa históricas si `recheck_existing`).
 
@@ -571,7 +575,8 @@ def run_prefilter(db: Session, prefs: Preferences, recheck_existing: bool = Fals
         if ok:
             # Solo transita desde estados del prefiltro: no pisar `pending_score` re-encolado ni `score_failed`
             if job.scoring_status in ("pending_prefilter", "filtered_out"):
-                job.scoring_status = "scored" if job.score_total is not None else "pending_score"
+                current = job.score_total is not None and job.score_hash != STALE_SCORE
+                job.scoring_status = "scored" if current else "pending_score"
                 passed_count += job.scoring_status == "pending_score"
             job.prefilter_reason = None
         else:

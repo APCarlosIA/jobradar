@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+
 from jobradar.db import get_engine, get_session_factory, init_db
 from jobradar.ingestion.dedup import build_dedup_key, canonicalize_url, ingest_jobs
+from jobradar.models import Job
 from jobradar.sources.base import RawJob
 from datetime import UTC
 
@@ -361,3 +364,56 @@ def test_own_dedup_key_keeps_offers_without_company(tmp_path) -> None:
         inserted, _ = ingest_jobs(db, [RawJob(**same, dedup_key="ecyl|1"), RawJob(**same, dedup_key="ecyl|2")])
     assert inserted == 2
     get_engine(db_url).dispose()
+
+
+def _adzuna(external_id: str, *, predicted: bool = False, **extra) -> RawJob:
+    base = {"source": "adzuna", "title": "Administrativo", "company": "Acme", "location": "Madrid"}
+    return RawJob(**(base | extra), external_id=external_id, salary_predicted=predicted)
+
+
+def test_estimated_adzuna_salary_is_withdrawn_from_stored_offers(tmp_path) -> None:
+    db_url = f"sqlite:///{tmp_path / 's.db'}"
+    init_db(db_url)
+    paid = {"salary_min": 20000, "salary_max": 25000}
+    with get_session_factory(db_url)() as db:
+        ingest_jobs(db, [
+            _adzuna("1", **paid),
+            _adzuna("2", title="Contable", **paid),
+            _adzuna("3", title="Recepcionista", **paid),
+            _adzuna("9", title="Auxiliar", source="jooble", **paid),
+            _adzuna("5", title="Cajero", **paid),
+        ])
+        for job in db.scalars(select(Job)):
+            job.scoring_status, job.score_total, job.score_hash = "scored", 60.0, "h"
+        db.scalar(select(Job).where(Job.title == "Cajero")).scoring_status = "filtered_out"
+        db.commit()
+
+        ingest_jobs(db, [
+            _adzuna("1", predicted=True, title="Administrativo/a"),  # reaparece con otro título
+            _adzuna("2", title="Contable"),  # sin importes, pero sin marca de estimado
+            _adzuna("4", predicted=True, title="Recepcionista"),  # otro anuncio con la misma dedup_key
+            _adzuna("9", predicted=True, title="Auxiliar"),
+            _adzuna("5", predicted=True, title="Cajero"),
+        ])
+        rows = {(j.title, j.external_id): (j.salary_min, j.salary_max, j.scoring_status, j.score_hash)
+                for j in db.scalars(select(Job)) if j.title != "Administrativo/a"}
+    assert rows == {
+        ("Administrativo", "1"): (None, None, "pending_score", "obsoleta"),
+        ("Contable", "2"): (20000, 25000, "scored", "h"),
+        ("Recepcionista", "3"): (20000, 25000, "scored", "h"),
+        ("Auxiliar", "9"): (20000, 25000, "scored", "h"),
+        ("Cajero", "5"): (None, None, "filtered_out", "obsoleta"),
+    }
+
+
+def test_estimate_made_by_the_ai_survives_the_next_search(tmp_path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'ai.db'}"
+    init_db(db_url)
+    with get_session_factory(db_url)() as db:
+        ingest_jobs(db, [_adzuna("1", predicted=True)])
+        job = db.scalar(select(Job))
+        job.salary_min, job.salary_max, job.salary_is_estimated, job.scoring_status = 18000, 21000, True, "scored"
+        db.commit()
+        ingest_jobs(db, [_adzuna("1", predicted=True)])
+        job = db.scalar(select(Job))
+        assert (job.salary_min, job.salary_max, job.scoring_status) == (18000, 21000, "scored")

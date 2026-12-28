@@ -158,6 +158,8 @@ class RawJob(BaseModel):
     salary_min: int | None = None
     salary_max: int | None = None
     salary_currency: str = "EUR"
+    # La fuente marca el salario como estimación suya: hay que retirar el que se guardó antes
+    salary_predicted: bool = False
     posted_at: datetime | None = None
     # Para fuentes sin empresa, donde empresa+puesto+lugar juntaría ofertas distintas
     dedup_key: str | None = None

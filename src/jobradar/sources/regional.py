@@ -77,6 +77,8 @@ class CastillaLeonSource(RegionalSource):
     name = "ecyl"
     region = "cyl"
     URL = "https://analisis.datosabiertos.jcyl.es/api/explore/v2.1/catalog/datasets/ofertas-de-empleo/records"
+    PAGE = 100  # máximo por consulta de la API
+    MAX_RECORDS = 1000
 
     def records(self, roles: list[str], since: date) -> Iterator[dict[str, str]]:
         self.last_errors = []
@@ -86,28 +88,36 @@ class CastillaLeonSource(RegionalSource):
             params = {
                 "where": f'search(titulo,"{term}") and fecha_publicacion>="{since.isoformat()}"',
                 "order_by": "fecha_publicacion desc",
-                "limit": 100,
+                "limit": self.PAGE,
             }
-            try:
-                response = httpx.get(self.URL, params=params, headers={"User-Agent": USER_AGENT}, timeout=30.0)
-                response.raise_for_status()
-                results = response.json()["results"]
-            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-                last_exc = exc
-                self.last_errors.append(f"ecyl:{role} ({sanitize_error_message(str(exc))})")
-                continue
-            answered = True
-            for item in results:
-                yield {
-                    "id": str(item.get("identificador") or ""),
-                    "title": str(item.get("titulo") or ""),
-                    "posted": str(item.get("fecha_publicacion") or ""),
-                    "text": str(item.get("descripcion") or ""),
-                    "url": str(item.get("enlace_al_contenido") or ""),
-                    "town": str(item.get("localidad_asset0") or ""),
-                    "province": str(item.get("provincia") or ""),
-                    "company": "",
-                }
+            # La provincia se filtra aquí: hay que pasar de la primera página, con tope
+            for offset in range(0, self.MAX_RECORDS, self.PAGE):
+                try:
+                    response = httpx.get(
+                        self.URL, params={**params, "offset": offset}, headers={"User-Agent": USER_AGENT}, timeout=30.0
+                    )
+                    response.raise_for_status()
+                    results = response.json()["results"]
+                except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                    last_exc = exc
+                    self.last_errors.append(f"ecyl:{role} ({sanitize_error_message(str(exc))})")
+                    break
+                answered = True
+                for item in results:
+                    yield {
+                        "id": str(item.get("identificador") or ""),
+                        "title": str(item.get("titulo") or ""),
+                        "posted": str(item.get("fecha_publicacion") or ""),
+                        "text": str(item.get("descripcion") or ""),
+                        "url": str(item.get("enlace_al_contenido") or ""),
+                        "town": str(item.get("localidad_asset0") or ""),
+                        "province": str(item.get("provincia") or ""),
+                        "company": "",
+                    }
+                if len(results) < self.PAGE:
+                    break
+            else:
+                self.last_errors.append(f"ecyl:{role} (solo se han mirado las {self.MAX_RECORDS} más recientes)")
         if not answered and last_exc:
             raise last_exc
 

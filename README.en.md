@@ -155,6 +155,15 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 | Email alerts | LinkedIn job alert `.eml` files in `~/.joboffers/inbox` or IMAP (no LinkedIn scraping) |
 | Manual | Paste any job URL or description at `/manual` |
 
+### Optional API keys
+
+None is required. Paste them on **Conexiones**; each service receives your roles and the tasks or tools you want to do more of, and some also your cities. None of these sign-ups has been tested.
+
+- **Adzuna.** Create an account at [developer.adzuna.com](https://developer.adzuna.com/), copy the Application ID and Application Key, save and click **Probar Adzuna**. Its [terms](https://developer.adzuna.com/docs/terms_of_service) allow personal job search and mention a 14-day evaluation: read them first.
+- **Jooble.** Request a key at [jooble.org/api/about](https://jooble.org/api/about): the form asks for name, position, email, website and phone. Read its [terms](https://jooble.org/info/terms). Usage limits are unverified.
+- **InfoJobs.** Log in at [developer.infojobs.net](https://developer.infojobs.net/documentation/quick-start/index.xhtml), register an application and copy the Client ID and Client secret. Unverified: whether new applications are still accepted, limits and terms.
+- **JSearch.** Create an account at [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), subscribe to JSearch and copy your X-RapidAPI-Key. Keys from the provider's direct portal [do not work](https://www.openwebninja.com/help/rapidapi-vs-portal). The app calls `/search` while the provider now documents `/search-v2`: not tested with a real key. Check price and terms before subscribing.
+
 ## Docker
 
 ```bash
@@ -172,6 +181,7 @@ Inside the container `127.0.0.1` refers to the container itself, so install nati
 - Other Spanish regions are not covered. Some Castilla y León offers carry only a title and a link.
 - Adzuna, Jooble and LinkedIn alerts give an excerpt; you can paste the full text on the offer page and re-score.
 - Locations outside Spain and scoring with Codex or Claude subscriptions are not available yet.
+- When Adzuna flags a salary as its own prediction, it is not stored, and it is removed from stored offers that show up again in a search. Offers that never come back keep the old figure.
 - Unlisted salaries are estimated by the model and labeled `(estimado)`.
 - Context caps per call: 4,500 chars for CV, 2,500 for LinkedIn, 2,500 for projects (GitHub URLs and the first 8 project lines are preserved separately for generation).
 - Local PII redaction and draft grounding checks are pattern-based heuristics: always inspect your CV and generated drafts before submitting an application.

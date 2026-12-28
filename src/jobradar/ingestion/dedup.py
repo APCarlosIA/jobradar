@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobradar.models import Job
+from jobradar.scoring.prefilter import STALE_SCORE
 from jobradar.sources.base import RawJob
 
 TRACKING_PARAMS = {
@@ -96,6 +97,28 @@ def _chunked(values: list[str], size: int = _IN_CHUNK_SIZE):
         yield values[i : i + size]
 
 
+def _withdraw_estimated_salaries(db: Session, raw_jobs: list[RawJob]) -> None:
+    """Retira importes guardados que Adzuna marca ahora como estimación suya.
+
+    Se busca por el número del anuncio: la deduplicación puede juntar anuncios distintos.
+    """
+    # shortcut: un anuncio que no vuelve a llegar conserva su importe; no hay forma de saber si era estimado
+    ids = [j.external_id for j in raw_jobs if j.source == "adzuna" and j.salary_predicted and j.external_id]
+    for chunk in _chunked(ids):
+        stmt = select(Job).where(
+            Job.source == "adzuna",
+            Job.external_id.in_(chunk),
+            Job.salary_is_estimated.is_(False),  # la estimación de la IA se conserva
+            Job.salary_min.is_not(None) | Job.salary_max.is_not(None),
+        )
+        for job in db.scalars(stmt):
+            job.salary_min = job.salary_max = None
+            job.score_hash = STALE_SCORE  # la nota se puso con ese salario
+            if job.scoring_status == "scored":
+                job.scoring_status = "pending_score"
+                job.score_attempts = 0
+
+
 def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
     """Inserta ofertas evitando duplicados por URL canónica o `dedup_key` (precarga por lotes sin N+1).
 
@@ -169,5 +192,6 @@ def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
 
     if new_jobs:
         db.add_all(new_jobs)
+    _withdraw_estimated_salaries(db, raw_jobs)
     db.commit()
     return inserted, duplicates

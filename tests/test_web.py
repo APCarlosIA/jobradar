@@ -25,6 +25,7 @@ from jobradar.scoring.providers.base import ProviderError
 from jobradar.scoring.providers.gemini_api import GeminiApiProvider
 from jobradar.scoring.providers.openai_compatible import OpenAICompatibleProvider
 from jobradar.scoring.scorer import compute_weighted_score
+from jobradar.scoring.prefilter import run_prefilter
 from jobradar.web import routes
 from jobradar.web.ai_settings import check_adzuna, save_source_keys
 from jobradar.web.app import create_app
@@ -1183,6 +1184,10 @@ def test_connections_page_saves_adzuna_without_showing_it(monkeypatch, tmp_path)
         missing = client.post("/sources", data={"app_id": "solo-id", "app_key": ""})
         assert missing.status_code == 400 and not env.exists()
         saved = client.post("/sources", data={"app_id": "mi-id", "app_key": "secreto123"}, follow_redirects=False)
+        monkeypatch.setitem(Settings.model_config, "env_file", env)
+        get_settings.cache_clear()
+        after = client.get("/ai").text
+        assert "Guardada" in after and "secreto123" not in after
         assert saved.status_code == 303
     assert dotenv_values(env)["ADZUNA_APP_KEY"] == "secreto123"
 
@@ -1281,10 +1286,10 @@ def test_profile_suggests_catalan_roles() -> None:
         assert "Administratiu" in client.get("/profile").text
 
 
-def _job_from(source: str, status: str = "scored") -> int:
+def _job_from(source: str, status: str = "scored", tag: str = "") -> int:
     with get_session_factory()() as db:
-        job = Job(source=source, external_id=source + status, dedup_key=source + status,
-                  canonical_url=f"https://x.test/{source}/{status}", title="Administrativo", company="C",
+        job = Job(source=source, external_id=source + status + tag, dedup_key=source + status + tag,
+                  canonical_url=f"https://x.test/{source}/{status}{tag}", title="Administrativo", company="C",
                   location="Madrid", remote_type="onsite", description="Corta", scoring_status=status,
                   score_total=50.0, score_attempts=2)
         db.add(job)
@@ -1298,9 +1303,61 @@ def _stored(job_id: int) -> tuple[str, str, int]:
         return job.description, job.scoring_status, job.score_attempts
 
 
+def _paste_prefs(extra: str = "") -> None:
+    (get_settings().profile_dir / "preferences.yaml").write_text(
+        "target_roles: [Administrativo]\nlocations: {allowed_cities: [Madrid]}\n" + extra, encoding="utf-8"
+    )
+
+
+def test_pasted_dealbreaker_discards_the_offer_and_keeps_the_application() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs("dealbreakers: [turno de noche]\n")
+        job_id = _job_from("adzuna", tag="dealbreaker")
+        with get_session_factory()() as db:
+            job = db.get(Job, job_id)
+            job.kanban_status, job.notes, job.score_hash = "aplicada", "Llamar el lunes", "antiguo"
+            db.commit()
+        reply = client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno de noche."})
+        assert "no cumple tus condiciones" in reply.text and "Pulsa «Puntuar pendientes»" not in reply.text
+        with get_session_factory()() as db:
+            job = db.get(Job, job_id)
+            assert job.scoring_status == "filtered_out" and "turno de noche" in job.prefilter_reason
+            assert (job.kanban_status, job.notes, job.score_total) == ("aplicada", "Llamar el lunes", 50.0)
+            # Si las reglas se relajan, no vuelve con la nota del texto antiguo
+            job.kanban_status, job.notes = "nueva", ""
+            db.commit()
+            _paste_prefs()
+            run_prefilter(db, load_preferences(), recheck_existing=True)
+            assert db.get(Job, job_id).scoring_status == "pending_score"
+
+
+def test_pasting_does_not_revive_an_offer_discarded_while_waiting(monkeypatch) -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs()
+        job_id = _job_from("adzuna", tag="race")
+
+        class DiscardsBeforeGranting:
+            def acquire(self, blocking: bool = True) -> bool:
+                with get_session_factory()() as db:
+                    db.get(Job, job_id).scoring_status = "filtered_out"
+                    db.commit()
+                return True
+
+            def release(self) -> None:
+                pass
+
+        monkeypatch.setattr(routes, "pipeline_lock", DiscardsBeforeGranting())
+        reply = client.post(f"/jobs/{job_id}/description", data={"description": "Nuevo"})
+    assert reply.status_code == 400
+    assert _stored(job_id) == ("Corta", "filtered_out", 2)
+
+
 def test_pasted_text_replaces_a_short_note_and_queues_scoring() -> None:
     with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
         client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs()
         job_id = _job_from("adzuna")
         page = client.get(f"/jobs/{job_id}").text
         assert "Nota con poca información: abre la oferta original" in page

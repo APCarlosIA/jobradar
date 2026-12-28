@@ -106,6 +106,15 @@ Las [condiciones de Antigravity](https://antigravity.google/terms), consultadas 
 
 Escribe las provincias por su nombre: «León» incluye sus municipios. En Cataluña muchas ofertas están en catalán, así que añade el puesto también en catalán.
 
+### Claves opcionales
+
+Ninguna es obligatoria. Se pegan en **Conexiones** y cada servicio recibe tus puestos y las tareas o herramientas que quieres hacer más; algunos, también tus ciudades. Las altas no se han comprobado.
+
+- **Adzuna.** Crea una cuenta en [developer.adzuna.com](https://developer.adzuna.com/), copia el «Application ID» y la «Application Key», guarda y pulsa **Probar Adzuna**. Sus [condiciones](https://developer.adzuna.com/docs/terms_of_service) permiten la búsqueda personal de empleo y mencionan una evaluación de 14 días: léelas antes.
+- **Jooble.** Pide la clave en [jooble.org/api/about](https://jooble.org/api/about): el formulario pide nombre, cargo, correo, web y teléfono. Lee sus [condiciones](https://jooble.org/info/terms). Sus límites de uso están sin comprobar.
+- **InfoJobs.** Entra con tu cuenta en [developer.infojobs.net](https://developer.infojobs.net/documentation/quick-start/index.xhtml), registra una aplicación y copia el «Client ID» y el «Client secret». Sin comprobar: que hoy admitan aplicaciones nuevas, sus límites y sus condiciones.
+- **JSearch.** Crea una cuenta en [rapidapi.com](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch), suscríbete a JSearch y copia tu «X-RapidAPI-Key». Las claves del portal directo del proveedor [no sirven](https://www.openwebninja.com/help/rapidapi-vs-portal). La app usa `/search` y el proveedor documenta ahora `/search-v2`: no se ha probado con una clave real. Revisa el precio y las condiciones antes de suscribirte.
+
 Job Radar no extrae datos de LinkedIn. Para usar sus alertas, guarda los correos como `.eml` en `~/.joboffers/inbox` (crea la carpeta si no existe) o configura el acceso IMAP.
 
 ## Más ajustes
@@ -133,6 +142,7 @@ Dentro del contenedor, `127.0.0.1` es el propio contenedor, no tu equipo. Por es
 - Las otras comunidades no están: no se ha encontrado una fuente abierta utilizable. Las ofertas genéricas de Castilla y León a veces solo traen el título y un enlace.
 - Adzuna, Jooble y las alertas de LinkedIn dan solo un extracto; en la ficha puedes pegar el texto completo y volver a puntuar.
 - Las ubicaciones de fuera de España y la puntuación con suscripciones de Codex o Claude aún no están.
+- Si Adzuna marca un salario como estimación suya, no se guarda, y se retira de las ofertas guardadas cuando vuelven a llegar en una búsqueda. Las que no vuelven a llegar conservan el importe antiguo.
 - Muchas ofertas no publican salario. La IA lo estima y aparece como «(estimado)».
 - La IA recibe como máximo 4.500 caracteres del CV, 2.500 de LinkedIn y 2.500 de proyectos. Sin ese límite van los enlaces a GitHub, al redactar documentos y proponer proyectos, y las ocho primeras líneas de tus proyectos, al proponer otros.
 - Las cartas y los CV son borradores. Se le pide que no invente experiencia y la ficha avisa si detecta tecnologías de la oferta que no figuran en tu perfil, pero es una comprobación por términos: revisa siempre el texto antes de enviarlo.
