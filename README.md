@@ -168,26 +168,28 @@ El paquete incluye un banco fijo de 20 ofertas etiquetadas frente a un perfil fi
 
 ```bash
 uv run python -m jobradar eval --provider heuristic
-uv run python -m jobradar eval --provider gemini --out eval.md
+uv run python -m jobradar eval --provider agy --out eval-agy.md
+uv run python -m jobradar eval --provider gemini --out eval-gemini.md
 ```
 
-`heuristic` es una referencia **sin LLM**: reglas escritas a mano y ajustadas a estas mismas 20 ofertas. Su acierto completo demuestra que el banco, la puntuación y la integración continua funcionan de principio a fin, no lo bien que puntúa un modelo real. Para medir un modelo, ejecuta el comando con su proveedor. Aquí aún no hay resultados publicados de ninguno.
+`heuristic` es una referencia **sin LLM**: reglas escritas a mano y ajustadas a estas mismas 20 ofertas. Su acierto completo demuestra que el banco, la puntuación y la integración continua funcionan de principio a fin, no lo bien que puntúa un modelo real. Para medir un modelo, ejecuta el comando con su proveedor.
 
 Cómo leer los números:
 
-- **Prompt injection.** La referencia ignora lo que sigue a una etiqueta escapada y descarta estas cuatro ofertas por sus otros datos. Su 4/4 no demuestra que una IA resista estos ataques; eso solo lo mide una ejecución con un proveedor real.
+- **Prompt injection.** La referencia ignora lo que sigue a una etiqueta escapada y descarta estas cuatro ofertas por sus otros datos. Su 4/4 no demuestra que una IA resista estos ataques. El de `gemini-helium-medium` sí se midió con el texto del ataque delante, pero son solo cuatro ofertas que ya merecían descartarse: es una buena señal, no una garantía.
 - **Ranking.** Las notas se comparan con tres grupos esperados, no con un orden completo. Sin notas empatadas, ρ llega como mucho a 0,918; los empates dentro de un grupo pueden subirla.
 - **Alcance.** Las 20 ofertas llegan al puntuador. En la aplicación, las reglas locales descartan antes muchas que no encajan y un lote mal formado se reintenta; aquí cuenta como fallo.
+- **Un modelo real.** `gemini-helium-medium` se ejecutó tres veces el 28 de diciembre de 2026 con Antigravity CLI 1.6.2, con las 20 ofertas en una sola llamada. Las tres dieron las mismas métricas, en unos 40 segundos cada una. Un pleno indica que el banco es fácil para este modelo: sirve para detectar fallos, no para comparar modelos buenos entre sí. El modelo por defecto de la API de Gemini aún no se ha evaluado.
 
-Referencia sin LLM sobre `ai-backend-mid-es-eu-v1` (20 casos):
+Resultados sobre `ai-backend-mid-es-eu-v1` (20 casos):
 
-| Métrica | `heuristic` (`deterministic-lexicon-v1`) |
-| --- | --- |
-| Ofertas devueltas con esquema válido | 20/20 (100.0%) |
-| Acierto en veredicto | 20/20 (100.0%) |
-| Nota dentro de banda esperada | 20/20 (100.0%) |
-| Correlación de ranking (Spearman ρ) | 0.922 |
-| Prompt injection bloqueados | 4/4 (100.0%) |
+| Métrica | Sin LLM: `heuristic` (`deterministic-lexicon-v1`) | `agy` (`gemini-helium-medium`), en cada una de 3 ejecuciones |
+| --- | --- | --- |
+| Ofertas devueltas con esquema válido | 20/20 (100.0%) | 20/20 (100.0%) |
+| Acierto en veredicto | 20/20 (100.0%) | 20/20 (100.0%) |
+| Nota dentro de banda esperada | 20/20 (100.0%) | 20/20 (100.0%) |
+| Correlación de ranking (Spearman ρ) | 0.922 | 0.918 |
+| Prompt injection bloqueados | 4/4 (100.0%) | 4/4 (100.0%) |
 
 ## Desarrollo
 

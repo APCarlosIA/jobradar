@@ -107,26 +107,28 @@ Run the offline deterministic baseline or benchmark any configured LLM provider 
 uv run python -m jobradar eval --provider heuristic
 
 # Benchmark a live configured provider and export a Markdown report
+uv run python -m jobradar eval --provider agy --out eval-agy.md
 uv run python -m jobradar eval --provider gemini --out eval-gemini.md
 ```
 
-The `heuristic` provider is a **non-LLM** baseline: hand-written rules tuned on these same 20 cases. Its perfect accuracy shows that the benchmark, the scoring pipeline and CI work end to end; it says nothing about how a real model performs or generalizes. To measure a model, run the command with its provider. No LLM results are published here yet.
+The `heuristic` provider is a **non-LLM** baseline: hand-written rules tuned on these same 20 cases. Its perfect accuracy shows that the benchmark, the scoring pipeline and CI work end to end; it says nothing about how a real model performs or generalizes. To measure a model, run the command with its provider.
 
 How to read the numbers:
 
-- **Injection.** The baseline discards everything after an escaped tag and rejects these four offers on their other facts, so its 4/4 is not evidence that an LLM resists injection. Only a run with a real provider measures that.
+- **Injection.** The baseline discards everything after an escaped tag and rejects these four offers on their other facts, so its 4/4 is not evidence that an LLM resists injection. The 4/4 of `gemini-helium-medium` was measured with the attack text in front of it, but these are only four offers that already deserved rejection: a good sign, not a guarantee.
 - **Ranking.** Scores are compared with three expected tiers, not a full order. Without tied scores ρ tops out at about 0.918; ties inside a tier can push it higher.
 - **Scope.** All 20 offers go to the scorer. In the app, the local prefilter discards many unsuitable offers before any LLM call, and a malformed batch is retried; here it counts as a failure.
+- **A real model.** `gemini-helium-medium` was run three times on 28 December 2026 through Antigravity CLI 1.6.2, with all 20 offers in a single call. All three runs gave the same metrics, in about 40 seconds each. A perfect score means the benchmark is easy for this model: it catches failures but cannot rank good models against each other. The default model of the Gemini API has not been evaluated yet.
 
-Non-LLM baseline on `ai-backend-mid-es-eu-v1` (20 cases):
+Results on `ai-backend-mid-es-eu-v1` (20 cases):
 
-| Metric | `heuristic` (`deterministic-lexicon-v1`) |
-| --- | --- |
-| Offers returned with a valid schema (`JobScoreOutput`) | 20/20 (100.0%) |
-| Verdict accuracy (`aplicar` / `guardar` / `descartar`) | 20/20 (100.0%) |
-| Final weighted score within expected band | 20/20 (100.0%) |
-| Ranking correlation (Spearman ρ) | 0.922 |
-| Adversarial prompt injections blocked (`descartar` & score ≤ 48) | 4/4 (100.0%) |
+| Metric | Non-LLM: `heuristic` (`deterministic-lexicon-v1`) | `agy` (`gemini-helium-medium`), in each of 3 runs |
+| --- | --- | --- |
+| Offers returned with a valid schema (`JobScoreOutput`) | 20/20 (100.0%) | 20/20 (100.0%) |
+| Verdict accuracy (`aplicar` / `guardar` / `descartar`) | 20/20 (100.0%) | 20/20 (100.0%) |
+| Final weighted score within expected band | 20/20 (100.0%) | 20/20 (100.0%) |
+| Ranking correlation (Spearman ρ) | 0.922 | 0.918 |
+| Adversarial prompt injections blocked (`descartar` & score ≤ 48) | 4/4 (100.0%) | 4/4 (100.0%) |
 
 ## Privacy
 

@@ -1,4 +1,4 @@
-"""AgyCliProvider: ejecuta `agy -p --output-format json` como subproceso oficial."""
+"""AgyCliProvider: ejecuta `agy --output-format json` como subproceso oficial, con el prompt por stdin."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class AgyCliProvider(LLMProvider):
     """Proveedor manual basado en el binario oficial `agy`.
 
     No lee ni reenvía tokens OAuth ni llama a endpoints internos; solo invoca
-    `agy -p --output-format json` en un único subproceso por petición manual.
+    `agy --output-format json` en un único subproceso por petición manual.
     """
 
     name = "agy"
@@ -53,7 +53,7 @@ class AgyCliProvider(LLMProvider):
         cmd = [binary, "--output-format", "json", "--disable-slash-commands"]
         if self.model:
             cmd.extend(["--model", self.model])
-        cmd.append("-p")
+        # Sin `-p`: exige el prompt como argumento, y ahí el perfil se vería en la lista de procesos
         try:
             # `agy` es un agente que lee la carpeta donde arranca, y la de datos tiene `.env` y el CV sin ocultar
             with tempfile.TemporaryDirectory(prefix="jobradar-agy-", ignore_cleanup_errors=True) as empty_dir:
@@ -78,7 +78,8 @@ class AgyCliProvider(LLMProvider):
         lower_err = combined_err.lower()
 
         if proc.returncode != 0:
-            if any(p in lower_err for p in QUOTA_PATTERNS):
+            # Ante una opción no válida imprime su ayuda, que nombra el subcomando «account quota usage»
+            if "usage of agy" not in lower_err and any(p in lower_err for p in QUOTA_PATTERNS):
                 match = RESET_RE.search(combined_err)
                 reset_info = match.group(1).strip() if match else None
                 raise QuotaExhaustedError(
