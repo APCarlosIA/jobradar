@@ -448,3 +448,9 @@ def test_complete_project_proposal_updates_profile_and_queues_affected_jobs(tmp_
     get_engine(db_url).dispose()
     db_mod._engine = None
     db_mod._SessionLocal = None
+
+
+def test_proposals_prompt_fits_any_trade() -> None:
+    system, _ = build_project_proposals_messages(summary=_sample_summary(), ranked_gaps=[], top_jobs=[])
+    for text in ("curso", "certificación", "práctica", "No inventes", "titulación"):
+        assert text in system

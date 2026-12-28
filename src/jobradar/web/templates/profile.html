@@ -40,7 +40,7 @@
       <p class="text-soft">Los cinco deben sumar 100. Al guardar se recalculan las notas, sin gastar IA.</p>
     </div>
     <div class="min-w-0">
-      {% set weights = [('encaje_tecnico', 'Encaje técnico'), ('codigo_agentes', 'Trabajo que quieres'), ('salario_vs_actual', 'Salario'), ('remoto_flexibilidad', 'Remoto'), ('crecimiento_producto', 'Producto')] %}
+      {% set weights = [('encaje_tecnico', 'Encaje con tu experiencia'), ('codigo_agentes', 'Trabajo que quieres'), ('salario_vs_actual', 'Salario'), ('remoto_flexibilidad', 'Remoto'), ('crecimiento_producto', 'Empresa y futuro')] %}
       <div id="weights" class="grid grid-cols-2 items-end gap-4 sm:grid-cols-5">
         {% for key, label in weights %}
         <label class="field"><span>{{ label }}</span>
@@ -63,8 +63,8 @@
       {{ text('target_roles', 'Puestos, separados por comas. Escribe varias formas del mismo: Enfermera, Nurse', prefs.target_roles | join(', '), wide=true, required=true) }}
       {{ text('seniority', 'Tu nivel real', '' if prefs.seniority == default_seniority else prefs.seniority, placeholder=default_seniority) }}
       {{ text('favorite_companies', 'Empresas favoritas, separadas por comas', prefs.favorite_companies | join(', ')) }}
-      {{ text('want_more', 'Tecnologías que quieres usar más', prefs.technologies.want_more | join(', '), wide=true) }}
-      {{ text('want_less', 'Tecnologías que quieres evitar', prefs.technologies.want_less | join(', '), wide=true) }}
+      {{ text('want_more', 'Tareas o herramientas que quieres hacer más', prefs.technologies.want_more | join(', '), wide=true) }}
+      {{ text('want_less', 'Tareas o herramientas que quieres evitar', prefs.technologies.want_less | join(', '), wide=true) }}
       {{ text('dealbreakers', 'Motivos para descartar una oferta', prefs.dealbreakers | join(', '), wide=true) }}
     </div>
   </section>
@@ -112,7 +112,7 @@
         <summary>Resumen que se envía ahora</summary>
         <div class="measure space-y-2 break-words">
           <p>{{ summary_preview.seniority }}, {{ summary_preview.location }}</p>
-          <p>{{ summary_preview.skills | length }} tecnologías detectadas: {{ summary_preview.skills | join(', ') or 'ninguna todavía' }}</p>
+          <p>Detectado en tu perfil: {{ summary_preview.skills | join(', ') or 'ninguna todavía' }}</p>
           <p class="text-sm text-soft">Versión {{ summary_preview.profile_hash }}</p>
         </div>
       </details>
@@ -150,7 +150,7 @@
         {{ saved_text('linkedin_text', 'linkedin_text') }}
       </div>
       <div class="min-w-0 space-y-2">
-        <label class="field"><span>Proyectos y GitHub</span>
+        <label class="field"><span>Proyectos, prácticas y formación</span>
           <textarea id="projects_text" name="projects_text" rows="6" class="input">{{ projects_text }}</textarea>
         </label>
         {{ saved_text('projects_text', 'projects_text') }}

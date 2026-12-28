@@ -1212,3 +1212,20 @@ def test_empty_reason_discarded_is_shown_on_the_list() -> None:
             db.commit()
         page = client.get("/").text
     assert "3 ofertas descartadas" in page and "Empresa en lista negra (3)" in page
+
+
+def test_pages_use_texts_for_any_trade() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        with get_session_factory()() as db:
+            db.add(ProjectProposal(title="Práctica", summary="Resumen de la propuesta", tech_stack_json='["Excel"]'))
+            db.commit()
+        profile = client.get("/profile").text
+        home = client.get("/").text
+        gaps = client.get("/gaps").text
+    for text in ("Encaje con tu experiencia", "Empresa y futuro", "Tareas o herramientas que quieres hacer más",
+                 "Tareas o herramientas que quieres evitar", "Proyectos, prácticas y formación"):
+        assert text in profile
+    assert "tecnologías detectadas" not in profile
+    assert "Puesto, empresa o palabra clave" in home
+    for text in ("Pide propuestas", "3 propuestas", "Herramientas:"):
+        assert text in gaps

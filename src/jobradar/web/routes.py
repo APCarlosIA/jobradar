@@ -103,11 +103,11 @@ def _build_fts5_query(raw_query: str) -> str | None:
 
 
 _CRITERIA = {
-    "encaje_tecnico": "Encaje técnico",
+    "encaje_tecnico": "Encaje con tu experiencia",
     "codigo_agentes": "Trabajo que quieres",
     "salario_vs_actual": "Salario",
     "remoto_flexibilidad": "Remoto",
-    "crecimiento_producto": "Producto",
+    "crecimiento_producto": "Empresa y futuro",
 }
 
 

@@ -42,7 +42,7 @@
   </section>
 
   <form method="post" action="/gaps/projects/generate" id="project-gen-form" class="aside space-y-4">
-    <h2>Pide proyectos para practicar</h2>
+    <h2>Pide propuestas para practicar</h2>
     <p class="text-soft">Marca en la lista lo que quieras priorizar. Si no marcas nada, la IA elige lo que más se repite.</p>
     <label class="field"><span>Enfoque (opcional)</span>
       <input type="text" id="custom_goal" name="custom_goal" placeholder="Por ejemplo, para un fin de semana" class="input" />
@@ -51,7 +51,7 @@
       <label class="field"><span>Cuántos</span>
         <select name="count" class="input">
           <option value="1">1 proyecto</option>
-          <option value="3" selected>3 proyectos</option>
+          <option value="3" selected>3 propuestas</option>
           <option value="5">5 proyectos</option>
         </select>
       </label>
@@ -84,7 +84,7 @@
       <p class="measure mt-3 break-words">{{ p.summary }}</p>
       <dl class="measure mt-3 break-words">
         {% if p.target_gaps %}<div><dt class="inline text-soft">Practicas:</dt> <dd class="inline">{{ p.target_gaps | join(', ') }}</dd></div>{% endif %}
-        {% if p.tech_stack %}<div><dt class="inline text-soft">Con:</dt> <dd class="inline">{{ p.tech_stack | join(', ') }}</dd></div>{% endif %}
+        {% if p.tech_stack %}<div><dt class="inline text-soft">Herramientas:</dt> <dd class="inline">{{ p.tech_stack | join(', ') }}</dd></div>{% endif %}
       </dl>
       <details class="mt-2">
         <summary>Pasos y cómo contarlo</summary>
