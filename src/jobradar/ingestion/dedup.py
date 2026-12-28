@@ -105,7 +105,7 @@ def ingest_jobs(db: Session, raw_jobs: list[RawJob]) -> tuple[int, int]:
         return 0, 0
 
     prepared: list[tuple[RawJob, str | None, str]] = [
-        (item, canonicalize_url(item.url), build_dedup_key(item.company, item.title, item.location))
+        (item, canonicalize_url(item.url), item.dedup_key or build_dedup_key(item.company, item.title, item.location))
         for item in raw_jobs
     ]
 

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from jobradar.models import GeneratedDoc, Job
 from jobradar.profile.preferences import GENDER_MARK_RE, Preferences, role_alternatives
+from jobradar.profile.regions import city_aliases
 
 TITLE_DOMAIN_RE = re.compile(
     r"\b(?:"
@@ -368,7 +369,11 @@ def _location_allowed(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
     loc_lower = (job.location or "").strip().lower()
     loc_norm = _strip_accents(loc_lower)
     title_lower = (job.title or "").strip().lower()
-    in_allowed_city = any(_strip_accents(city.lower()) in loc_norm for city in prefs.locations.allowed_cities)
+    in_allowed_city = any(
+        _strip_accents(name.lower()) in loc_norm
+        for city in prefs.locations.allowed_cities
+        for name in city_aliases(city)
+    )
 
     if job.remote_type == "remote":
         if in_allowed_city or SPAIN_LOC_RE.search(loc_lower):

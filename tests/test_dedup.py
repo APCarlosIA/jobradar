@@ -351,3 +351,13 @@ def test_ingest_jobs_avoids_n_plus_1_queries_on_large_batch(tmp_path) -> None:
     # Con precarga por lotes debe hacer <= 5 SELECTs (antes hacía ~400)
     assert select_count <= 5
     engine.dispose()
+
+
+def test_own_dedup_key_keeps_offers_without_company(tmp_path) -> None:
+    db_url = f"sqlite:///{tmp_path / 'regional.db'}"
+    init_db(db_url)
+    same = {"source": "ecyl", "title": "Camarero", "company": "No indicada", "location": "León, León, España"}
+    with get_session_factory(db_url)() as db:
+        inserted, _ = ingest_jobs(db, [RawJob(**same, dedup_key="ecyl|1"), RawJob(**same, dedup_key="ecyl|2")])
+    assert inserted == 2
+    get_engine(db_url).dispose()

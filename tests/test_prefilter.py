@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, UTC
 
 from jobradar.models import Job
 from jobradar.profile.preferences import Preferences
+from jobradar.profile.regions import regions_for
 from jobradar.scoring.prefilter import evaluate_prefilter
 
 
@@ -351,3 +352,12 @@ def test_prefilter_respects_remote_min_preference_remote() -> None:
     ok_remote, _ = evaluate_prefilter(_make_job(location="Remote (Spain)", remote_type="remote"), prefs)
     assert ok_hybrid is False
     assert ok_remote is True
+
+
+def test_province_names_cover_their_municipalities() -> None:
+    assert regions_for(["gerona"]) == {"cataluna"}
+    assert regions_for(["Palamós"]) == set()
+    job = Job(source="feinaactiva", dedup_key="k", title="AI Engineer", company="No indicada",
+              location="Palamós, Girona, España", remote_type="onsite", description="Descripción de la oferta.")
+    assert evaluate_prefilter(job, _ai_prefs(locations={"allowed_cities": ["Gerona"]}))[0]
+    assert not evaluate_prefilter(job, _ai_prefs(locations={"allowed_cities": ["Madrid"]}))[0]

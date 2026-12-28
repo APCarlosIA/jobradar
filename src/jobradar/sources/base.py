@@ -159,6 +159,8 @@ class RawJob(BaseModel):
     salary_max: int | None = None
     salary_currency: str = "EUR"
     posted_at: datetime | None = None
+    # Para fuentes sin empresa, donde empresa+puesto+lugar juntaría ofertas distintas
+    dedup_key: str | None = None
 
     @field_validator("salary_min", "salary_max", mode="before")
     @classmethod
