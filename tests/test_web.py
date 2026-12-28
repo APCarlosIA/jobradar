@@ -1428,3 +1428,19 @@ def test_pasting_waits_for_a_running_refresh() -> None:
 def test_connections_page_says_wanted_tasks_are_sent() -> None:
     with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
         assert client.get("/ai").text.count("herramientas que quieres hacer más") == 2
+
+
+def test_an_old_score_does_not_return_after_pasting_valid_text() -> None:
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        client.headers["origin"] = "http://127.0.0.1:8000"
+        _paste_prefs()
+        job_id = _job_from("adzuna", tag="stale")
+        with get_session_factory()() as db:
+            db.get(Job, job_id).score_hash = "antiguo"
+            db.commit()
+        client.post(f"/jobs/{job_id}/description", data={"description": "Puesto con turno partido."})
+        with get_session_factory()() as db:
+            for extra, expected in (("dealbreakers: [turno partido]\n", "filtered_out"), ("", "pending_score")):
+                _paste_prefs(extra)
+                run_prefilter(db, load_preferences(), recheck_existing=True)
+                assert db.get(Job, job_id).scoring_status == expected

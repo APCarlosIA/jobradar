@@ -605,12 +605,12 @@ def save_job_description(job_id: int, description: str = Form(""), db: Session =
             return RedirectResponse(url=f"/jobs/{job_id}?err={quote_plus(error)}", status_code=303)
         prefs = load_preferences()
         job.description = text_value
+        job.score_hash = STALE_SCORE  # la nota es del texto anterior hasta que se vuelva a puntuar
         job.score_attempts = 0
         ok, reason = evaluate_prefilter(job, prefs)
         job.prefilter_reason = reason
         if not ok:
             job.scoring_status = "filtered_out"
-            job.score_hash = STALE_SCORE  # la nota es del texto anterior: si vuelve a pasar las reglas, se puntúa de nuevo
             msg = f"Texto guardado. Con él, la oferta no cumple tus condiciones y no se puntuará: {reason}"
         else:
             if job.scoring_status != "pending_prefilter":
