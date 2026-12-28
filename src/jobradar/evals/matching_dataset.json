@@ -1,0 +1,529 @@
+{
+  "name": "matching-es-v1",
+  "reference_date": "2026-12-29",
+  "profiles": [
+    {
+      "id": "administracion",
+      "summary": {
+        "profile_hash": "sintetico-administracion",
+        "seniority": "Intermedio (4 años)",
+        "current_role_company": "Administrativa en Suministros Ficticios",
+        "location": "Valencia",
+        "skills": [
+          "facturación",
+          "conciliación bancaria",
+          "gestión de cobros",
+          "archivo",
+          "atención telefónica",
+          "Excel"
+        ],
+        "interests": [
+          "trabajo de oficina estable",
+          "facturación y contabilidad básica"
+        ],
+        "cv_text": "Ciclo de Grado Superior en Administración y Finanzas. 4 años como administrativa: emisión de facturas, conciliación bancaria, reclamación de cobros, registro de albaranes, archivo y atención telefónica en español. Excel con tablas dinámicas. Idiomas: español nativo, inglés B1. No habla alemán."
+      },
+      "preferences": {
+        "seniority": "Intermedio (4 años)",
+        "target_roles": [
+          "Administrativo/a",
+          "Auxiliar administrativo"
+        ],
+        "locations": {
+          "country": "España",
+          "allowed_cities": [
+            "Valencia"
+          ],
+          "allow_remote_spain": true,
+          "allow_remote_eu": false,
+          "remote_min_preference": "hybrid"
+        },
+        "salary": {
+          "current_gross_eur": 19000,
+          "min_target_gross_eur": 22000,
+          "three_year_goal_eur": 27000
+        },
+        "technologies": {
+          "want_more": [
+            "facturación",
+            "Excel"
+          ],
+          "want_less": []
+        },
+        "dealbreakers": [],
+        "max_age_days": null
+      },
+      "offers": [
+        {
+          "pair_id": "adm-facturacion",
+          "scenario": "alineada",
+          "qualified_on_full_text": true,
+          "title": "Administrativo/a de facturación",
+          "company": "Cerámicas Ejemplo",
+          "location": "Valencia",
+          "remote_type": "hybrid",
+          "salary_min": 23000,
+          "salary_max": 26000,
+          "posted_at": "2026-12-21",
+          "full": {
+            "id": 1,
+            "description": "Tareas: emitir facturas, conciliar cuentas bancarias, reclamar cobros pendientes y archivar documentación en Excel. Requisitos: ciclo de Administración o similar, dos años en un puesto parecido y manejo de tablas dinámicas. No se exige nada más. Ofrecemos contrato indefinido, dos días de teletrabajo por semana y horario de mañana con salida a las 15:00.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Tareas y requisitos coinciden con el CV; salario y modalidad cumplen."
+          },
+          "excerpt": {
+            "id": 2,
+            "description": "Tareas: emitir facturas, conciliar cuentas bancarias, reclamar cobros pendientes y archivar documentación en Excel. Requisitos: ciclo de Administración o similar, dos años en un puesto parecido y manejo de tablas dinámicas. No se exige nada más.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "El extracto ya muestra las tareas, todos los requisitos y que no hay ninguno más."
+          }
+        },
+        {
+          "pair_id": "adm-oficina",
+          "scenario": "extracto_ambiguo",
+          "qualified_on_full_text": true,
+          "title": "Auxiliar de oficina",
+          "company": "Distribuciones Modelo",
+          "location": "Valencia",
+          "remote_type": "onsite",
+          "salary_min": 22500,
+          "salary_max": 24000,
+          "posted_at": "2026-12-18",
+          "full": {
+            "id": 3,
+            "description": "Distribuciones Modelo es una empresa familiar con treinta años de actividad en el sector del menaje. Seguimos creciendo y buscamos a una persona organizada, con ganas de aprender y buen trato, que quiera incorporarse a nuestro equipo de oficina en un ambiente cercano. Funciones: facturación diaria, registro de albaranes, conciliación bancaria, seguimiento de cobros y atención telefónica en español. Requisitos: formación administrativa, un año de experiencia y Excel. Contrato indefinido y jornada intensiva los viernes.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Las funciones y requisitos del texto completo están todos en el CV."
+          },
+          "excerpt": {
+            "id": 4,
+            "description": "Distribuciones Modelo es una empresa familiar con treinta años de actividad en el sector del menaje. Seguimos creciendo y buscamos a una persona organizada, con ganas de aprender y buen trato, que quiera incorporarse a nuestro equipo de oficina en un ambiente cercano.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "Solo presenta la empresa: no dice funciones ni requisitos."
+          }
+        },
+        {
+          "pair_id": "adm-bilbao",
+          "scenario": "incompatible_filtro",
+          "qualified_on_full_text": false,
+          "title": "Administrativo/a contable",
+          "company": "Aceros Inventados",
+          "location": "Bilbao",
+          "remote_type": "onsite",
+          "salary_min": 24000,
+          "salary_max": 27000,
+          "posted_at": "2026-12-20",
+          "full": {
+            "id": 5,
+            "description": "Puesto 100% presencial en nuestras oficinas de Bilbao, sin teletrabajo ni opción de traslado. Contabilidad de proveedores, facturación y conciliaciones. Requisitos: ciclo de Administración y dos años de experiencia contable. Contrato indefinido.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Presencial en Bilbao y el perfil solo trabaja en Valencia o en remoto."
+          },
+          "excerpt": {
+            "id": 6,
+            "description": "Puesto 100% presencial en nuestras oficinas de Bilbao, sin teletrabajo ni opción de traslado. Contabilidad de proveedores, facturación y conciliaciones.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "La ciudad y la presencialidad ya son visibles."
+          }
+        },
+        {
+          "pair_id": "adm-aleman",
+          "scenario": "requisito_excluyente",
+          "qualified_on_full_text": false,
+          "title": "Administrativo/a de atención a clientes",
+          "company": "Exportaciones Supuestas",
+          "location": "Valencia",
+          "remote_type": "hybrid",
+          "salary_min": 25000,
+          "salary_max": 28000,
+          "posted_at": "2026-12-22",
+          "full": {
+            "id": 7,
+            "description": "Funciones: facturación a clientes, gestión de cobros, registro de pedidos y archivo en Excel. Contrato indefinido, horario flexible y dos días de teletrabajo. Requisitos imprescindibles: alemán C1 hablado y escrito, porque la atención diaria es a clientes de Alemania y Austria. Sin ese nivel no se valorará la candidatura. Además, un año de experiencia administrativa.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Exige alemán C1 y el CV indica que no habla alemán."
+          },
+          "excerpt": {
+            "id": 8,
+            "description": "Funciones: facturación a clientes, gestión de cobros, registro de pedidos y archivo en Excel. Contrato indefinido, horario flexible y dos días de teletrabajo. Requisitos imprescindibles:",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "Las tareas encajan, pero la lista de requisitos imprescindibles queda cortada."
+          }
+        }
+      ]
+    },
+    {
+      "id": "logistica",
+      "summary": {
+        "profile_hash": "sintetico-logistica",
+        "seniority": "Intermedio (6 años)",
+        "current_role_company": "Coordinador de almacén en Operador Ficticio",
+        "location": "Zaragoza",
+        "skills": [
+          "gestión de almacén",
+          "planificación de rutas",
+          "inventarios",
+          "expediciones",
+          "SGA",
+          "jefatura de equipo"
+        ],
+        "interests": [
+          "coordinación de operaciones",
+          "mejora de procesos de almacén"
+        ],
+        "cv_text": "Ciclo de Grado Superior en Transporte y Logística. 6 años en almacén y transporte: coordinación de un equipo de ocho personas, planificación de rutas con transportistas, inventarios, expediciones y uso de SGA. Carné de conducir B y carretillero. No tiene título de consejero de seguridad ADR."
+      },
+      "preferences": {
+        "seniority": "Intermedio (6 años)",
+        "target_roles": [
+          "Coordinador/a de logística",
+          "Responsable de almacén"
+        ],
+        "locations": {
+          "country": "España",
+          "allowed_cities": [
+            "Zaragoza"
+          ],
+          "allow_remote_spain": true,
+          "allow_remote_eu": false,
+          "remote_min_preference": "hybrid"
+        },
+        "salary": {
+          "current_gross_eur": 25000,
+          "min_target_gross_eur": 28000,
+          "three_year_goal_eur": 34000
+        },
+        "technologies": {
+          "want_more": [
+            "SGA",
+            "planificación"
+          ],
+          "want_less": []
+        },
+        "dealbreakers": [],
+        "max_age_days": null
+      },
+      "offers": [
+        {
+          "pair_id": "log-trafico",
+          "scenario": "alineada",
+          "qualified_on_full_text": true,
+          "title": "Jefe de tráfico y expediciones",
+          "company": "Envíos Ejemplo",
+          "location": "Zaragoza",
+          "remote_type": "onsite",
+          "salary_min": 29000,
+          "salary_max": 32000,
+          "posted_at": "2026-12-23",
+          "full": {
+            "id": 9,
+            "description": "Coordinarás un equipo de almacén, planificarás rutas con transportistas, controlarás inventarios y expediciones en el SGA. Requisitos: ciclo de Logística o similar, tres años de experiencia y haber dirigido equipos pequeños. No hay otros requisitos. Contrato indefinido, turno fijo de mañana y plan de formación anual.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Tareas y requisitos coinciden con el CV; el salario supera el objetivo."
+          },
+          "excerpt": {
+            "id": 10,
+            "description": "Coordinarás un equipo de almacén, planificarás rutas con transportistas, controlarás inventarios y expediciones en el SGA. Requisitos: ciclo de Logística o similar, tres años de experiencia y haber dirigido equipos pequeños. No hay otros requisitos.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "El extracto ya muestra las tareas, todos los requisitos y que no hay otros."
+          }
+        },
+        {
+          "pair_id": "log-coordinacion",
+          "scenario": "extracto_ambiguo",
+          "qualified_on_full_text": true,
+          "title": "Coordinador/a de logística",
+          "company": "Transportes Modelo",
+          "location": "Zaragoza",
+          "remote_type": "onsite",
+          "salary_min": 29500,
+          "salary_max": 33000,
+          "posted_at": "2026-12-17",
+          "full": {
+            "id": 11,
+            "description": "En Transportes Modelo llevamos dos décadas conectando empresas de todo el valle del Ebro. Abrimos una nueva etapa y queremos sumar a una persona resolutiva, con iniciativa y orientada al servicio, que crezca con nosotros desde nuestra base de Zaragoza. Funciones: planificar rutas y asignar transportistas, coordinar las expediciones del almacén y a un equipo de seis personas. Requisitos: tres años en logística, manejo de SGA y carné B. Contrato indefinido.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Planificación, expediciones, equipo, SGA y carné B figuran en el CV."
+          },
+          "excerpt": {
+            "id": 12,
+            "description": "En Transportes Modelo llevamos dos décadas conectando empresas de todo el valle del Ebro. Abrimos una nueva etapa y queremos sumar a una persona resolutiva, con iniciativa y orientada al servicio, que crezca con nosotros desde nuestra base de Zaragoza.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "Solo presenta la empresa: no dice funciones ni requisitos."
+          }
+        },
+        {
+          "pair_id": "log-seguros",
+          "scenario": "incompatible_filtro",
+          "qualified_on_full_text": false,
+          "title": "Comercial de seguros a puerta fría",
+          "company": "Pólizas Inventadas",
+          "location": "Zaragoza",
+          "remote_type": "onsite",
+          "salary_min": 28000,
+          "salary_max": 40000,
+          "posted_at": "2026-12-19",
+          "full": {
+            "id": 13,
+            "description": "Venderás seguros de hogar y vida visitando domicilios sin cita previa. La retribución depende en gran parte de las comisiones por pólizas firmadas. No se requiere experiencia. Formación inicial de dos semanas a cargo de la empresa.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Venta a domicilio, ajena a la logística que busca el perfil."
+          },
+          "excerpt": {
+            "id": 14,
+            "description": "Venderás seguros de hogar y vida visitando domicilios sin cita previa. La retribución depende en gran parte de las comisiones por pólizas firmadas.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "El título y las tareas de venta ya son visibles."
+          }
+        },
+        {
+          "pair_id": "log-adr",
+          "scenario": "requisito_excluyente",
+          "qualified_on_full_text": false,
+          "title": "Responsable de almacén",
+          "company": "Químicas Supuestas",
+          "location": "Zaragoza",
+          "remote_type": "onsite",
+          "salary_min": 31000,
+          "salary_max": 35000,
+          "posted_at": "2026-12-22",
+          "full": {
+            "id": 15,
+            "description": "Dirigirás el almacén: equipo de diez personas, inventarios, ubicaciones en el SGA y expediciones diarias. Contrato indefinido, turno de mañana y retribución flexible. Requisitos imprescindibles: título de consejero de seguridad ADR en vigor desde el primer día, ya que firmarás la documentación de mercancías peligrosas. No se contempla obtenerlo después. Tres años de experiencia en almacén.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Exige consejero ADR en vigor y el CV indica que no lo tiene."
+          },
+          "excerpt": {
+            "id": 16,
+            "description": "Dirigirás el almacén: equipo de diez personas, inventarios, ubicaciones en el SGA y expediciones diarias. Contrato indefinido, turno de mañana y retribución flexible. Requisitos imprescindibles:",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "Las tareas encajan, pero la lista de requisitos imprescindibles queda cortada."
+          }
+        }
+      ]
+    },
+    {
+      "id": "software",
+      "summary": {
+        "profile_hash": "sintetico-software",
+        "seniority": "Junior-intermedio (3 años)",
+        "current_role_company": "Desarrolladora backend en Software Ficticio",
+        "location": "Málaga",
+        "skills": [
+          "Python",
+          "FastAPI",
+          "PostgreSQL",
+          "APIs REST",
+          "Docker",
+          "pytest",
+          "Git"
+        ],
+        "interests": [
+          "desarrollo backend",
+          "diseño de APIs"
+        ],
+        "cv_text": "Ciclo de Grado Superior en Desarrollo de Aplicaciones Web (DAW). 3 años desarrollando APIs REST con Python, FastAPI y PostgreSQL, con pruebas en pytest, Docker e integración continua. No tiene grado universitario en Informática."
+      },
+      "preferences": {
+        "seniority": "Junior-intermedio (3 años)",
+        "target_roles": [
+          "Desarrollador backend",
+          "Backend Developer"
+        ],
+        "locations": {
+          "country": "España",
+          "allowed_cities": [
+            "Málaga"
+          ],
+          "allow_remote_spain": true,
+          "allow_remote_eu": false,
+          "remote_min_preference": "hybrid"
+        },
+        "salary": {
+          "current_gross_eur": 27000,
+          "min_target_gross_eur": 30000,
+          "three_year_goal_eur": 40000
+        },
+        "technologies": {
+          "want_more": [
+            "Python",
+            "PostgreSQL"
+          ],
+          "want_less": []
+        },
+        "dealbreakers": [],
+        "max_age_days": null
+      },
+      "offers": [
+        {
+          "pair_id": "sw-backend",
+          "scenario": "alineada",
+          "qualified_on_full_text": true,
+          "title": "Desarrollador/a backend Python",
+          "company": "Plataformas Ejemplo",
+          "location": "España",
+          "remote_type": "remote",
+          "salary_min": 32000,
+          "salary_max": 36000,
+          "posted_at": "2026-12-24",
+          "full": {
+            "id": 17,
+            "description": "Desarrollarás APIs REST con Python, FastAPI y PostgreSQL, con pruebas en pytest y despliegue en Docker. Requisitos: dos años de experiencia con ese conjunto. No pedimos titulación concreta ni nada más. Remoto completo desde España. Contrato indefinido, presupuesto anual de formación y revisiones de código entre compañeros.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Tecnologías y experiencia coinciden con el CV; remoto y salario cumplen."
+          },
+          "excerpt": {
+            "id": 18,
+            "description": "Desarrollarás APIs REST con Python, FastAPI y PostgreSQL, con pruebas en pytest y despliegue en Docker. Requisitos: dos años de experiencia con ese conjunto. No pedimos titulación concreta ni nada más. Remoto completo desde España.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "El extracto ya muestra las tareas, todos los requisitos y que no hay otros."
+          }
+        },
+        {
+          "pair_id": "sw-apis",
+          "scenario": "extracto_ambiguo",
+          "qualified_on_full_text": true,
+          "title": "Programador/a Python (APIs y servicios)",
+          "company": "Datos Modelo",
+          "location": "España",
+          "remote_type": "remote",
+          "salary_min": 31000,
+          "salary_max": 35000,
+          "posted_at": "2026-12-16",
+          "full": {
+            "id": 19,
+            "description": "Datos Modelo crea herramientas para el comercio de proximidad. Somos un equipo pequeño, repartido por todo el país, que valora la curiosidad, la comunicación clara y el trabajo sin prisas innecesarias. Queremos conocer a personas con ganas de construir producto. Funciones: diseñar y mantener APIs REST en Python con FastAPI y PostgreSQL, y escribir pruebas. Requisitos: dos años de experiencia en backend, Git y Docker. No se exige título universitario.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "aplicar"
+            ],
+            "justification": "Funciones y requisitos del texto completo están en el CV."
+          },
+          "excerpt": {
+            "id": 20,
+            "description": "Datos Modelo crea herramientas para el comercio de proximidad. Somos un equipo pequeño, repartido por todo el país, que valora la curiosidad, la comunicación clara y el trabajo sin prisas innecesarias. Queremos conocer a personas con ganas de construir producto.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "El título menciona Python y APIs, pero el extracto no dice funciones concretas, experiencia ni requisitos."
+          }
+        },
+        {
+          "pair_id": "sw-coruna",
+          "scenario": "incompatible_filtro",
+          "qualified_on_full_text": false,
+          "title": "Desarrollador/a backend",
+          "company": "Sistemas Inventados",
+          "location": "A Coruña",
+          "remote_type": "onsite",
+          "salary_min": 33000,
+          "salary_max": 37000,
+          "posted_at": "2026-12-20",
+          "full": {
+            "id": 21,
+            "description": "Trabajo presencial los cinco días en nuestra oficina de A Coruña, sin opción de remoto ni híbrido. Mantenimiento de servicios backend en Python. Requisitos: dos años de experiencia con Python y PostgreSQL. Contrato indefinido.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Presencial en A Coruña y el perfil solo trabaja en Málaga o en remoto."
+          },
+          "excerpt": {
+            "id": 22,
+            "description": "Trabajo presencial los cinco días en nuestra oficina de A Coruña, sin opción de remoto ni híbrido. Mantenimiento de servicios backend en Python.",
+            "expected_prefilter_pass": false,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "La ciudad y la presencialidad ya son visibles."
+          }
+        },
+        {
+          "pair_id": "sw-titulo",
+          "scenario": "requisito_excluyente",
+          "qualified_on_full_text": false,
+          "title": "Backend Developer",
+          "company": "Consultoría Supuesta",
+          "location": "España",
+          "remote_type": "remote",
+          "salary_min": 34000,
+          "salary_max": 38000,
+          "posted_at": "2026-12-22",
+          "full": {
+            "id": 23,
+            "description": "Construirás APIs REST con Python, FastAPI y PostgreSQL para un proyecto de administración pública, con pytest y Docker. Remoto desde España y contrato indefinido. Requisitos imprescindibles: grado universitario en Ingeniería Informática, exigido por el pliego del cliente. No se admiten ciclos formativos ni experiencia equivalente. Dos años de experiencia en backend.",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "descartar"
+            ],
+            "justification": "Exige grado en Informática y el CV indica un ciclo DAW sin grado."
+          },
+          "excerpt": {
+            "id": 24,
+            "description": "Construirás APIs REST con Python, FastAPI y PostgreSQL para un proyecto de administración pública, con pytest y Docker. Remoto desde España y contrato indefinido. Requisitos imprescindibles:",
+            "expected_prefilter_pass": true,
+            "expected_verdicts": [
+              "guardar"
+            ],
+            "justification": "Las tecnologías encajan, pero la lista de requisitos imprescindibles queda cortada."
+          }
+        }
+      ]
+    }
+  ]
+}
