@@ -207,6 +207,20 @@ Resultados sobre `ai-backend-mid-es-eu-v1` (20 casos):
 | Correlación de ranking (Spearman ρ) | 0.922 | 0.918 |
 | Prompt injection bloqueados | 4/4 (100.0%) | 4/4 (100.0%) |
 
+### Evaluación del matching
+
+```bash
+uv run python -m jobradar eval-matching --out matching-es-v1.md
+```
+
+El comando imprime un informe Markdown y, con `--out`, guarda una copia. Usa `heuristic` sin red ni credenciales y evalúa 24 casos sintéticos de administración, logística y software. Cada oferta se evalúa con su descripción completa y con un extracto.
+
+- **Prefiltro y cobertura.** Las ofertas aptas descartadas se cuentan sobre todas las aptas según su texto completo. La cobertura cuenta las respuestas válidas sobre las ofertas enviadas a puntuación. El informe separa los descartes por reglas de los casos sin respuesta válida.
+- **Recomendaciones.** Una recomendación `aplicar` es injustificada si el texto visible no la admite. La proporción se calcula sobre las respuestas válidas del perfil y la longitud, al igual que el acierto del veredicto.
+- **Orden.** Para cada perfil, se comparan las ofertas con nota válida en ambas versiones. El informe distingue inversiones de orden y cambios hacia o desde un empate, y muestra cuánto cambia la nota de cada oferta. Si el denominador es cero, la métrica aparece como «no disponible».
+
+Con `heuristic`, el veredicto, la nota y el orden solo verifican el flujo de evaluación. Únicamente los hallazgos del prefiltro pueden justificar cambios de producción.
+
 ## Desarrollo
 
 Las pruebas usan respuestas simuladas y se ejecutan con ruff en cada cambio de `main` ([CI](.github/workflows/ci.yml)). [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo preparar el entorno, pasarlas y añadir una fuente o una IA.

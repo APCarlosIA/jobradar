@@ -130,6 +130,20 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 | Ranking correlation (Spearman ρ) | 0.922 | 0.918 |
 | Adversarial prompt injections blocked (`descartar` & score ≤ 48) | 4/4 (100.0%) | 4/4 (100.0%) |
 
+### Matching evaluation
+
+```bash
+uv run python -m jobradar eval-matching --out matching-es-v1.md
+```
+
+The command prints a Markdown report and saves a copy when you pass `--out`. It runs `heuristic` offline without credentials and evaluates 24 synthetic cases across administration, logistics, and software. Each listing is evaluated using both its full description and an excerpt.
+
+- **Prefilter and coverage.** The rate of qualified listings rejected by the prefilter uses all listings that qualify based on their full text. Scoring coverage counts valid responses among the listings sent for scoring. The report lists rule-based rejections and missing valid responses separately.
+- **Recommendations.** An `aplicar` recommendation is unjustified when the visible text does not support applying. This rate and verdict accuracy both use valid responses for the given profile and description length.
+- **Ranking.** For each profile, the report compares listings with valid scores in both versions. It distinguishes ranking reversals from changes into or out of ties and shows how much each listing's score changed. Metrics with a zero denominator are marked unavailable.
+
+With `heuristic`, verdicts, scores, and rankings only verify that the evaluation pipeline works. Only prefilter findings can justify production changes.
+
 ## Privacy
 
 **What the AI receives.** Only the provider you choose, or the one you select next to the button, gets your profile. If you turn on automatic search (`AUTO_REFRESH_ENABLED=true`), it also scores with the chosen provider without a click, except with `agy`. Before sending, Job Radar redacts your name (whole or in parts), email, phone, Spanish DNI/NIE, LinkedIn profile URL and lines containing a street address in a Spanish format from your CV, LinkedIn text, projects and project goals. This is pattern matching and can miss things: check that your CV contains nothing you would not want to send.

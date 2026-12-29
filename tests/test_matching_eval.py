@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+import socket
+import sqlite3
 from datetime import date
 
 import pytest
 from pydantic import ValidationError
 
+from jobradar import __main__ as cli
+from jobradar import config
 from jobradar.evals import matching
 from jobradar.evals.matching import DEFAULT_SUITE_PATH, MatchingOffer, MatchingSuite, load_matching_suite
 from jobradar.evals.runner import VerdictType
@@ -17,6 +22,32 @@ from jobradar.scoring.prefilter import evaluate_prefilter
 from jobradar.scoring.providers.base import InvalidReplyError, LLMProvider
 
 SCENARIOS = {"alineada", "extracto_ambiguo", "incompatible_filtro", "requisito_excluyente"}
+
+
+def test_cli_eval_matching_is_offline_and_reproducible(tmp_path, capsys, monkeypatch) -> None:
+    def forbidden(*args, **kwargs):
+        pytest.fail("eval-matching no debe abrir conexiones ni leer la configuración local")
+
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    monkeypatch.setattr(socket.socket, "connect_ex", forbidden)
+    monkeypatch.setattr(sqlite3, "connect", forbidden)
+    monkeypatch.setattr(sqlite3.dbapi2, "connect", forbidden)
+    monkeypatch.setattr(config, "Settings", forbidden)
+
+    assert cli.main(["eval-matching"]) == 0
+    first = capsys.readouterr().out
+    assert "matching-es-v1" in first
+    assert "Proveedor **heuristic**" in first
+    assert len(re.findall(r"^\| \d+ \|", first, re.MULTILINE)) == 24
+
+    report = tmp_path / "matching.md"
+    assert cli.main(["eval-matching", "--out", str(report)]) == 0
+    assert capsys.readouterr().out == first == report.read_text(encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(["eval-matching", "--provider", "gemini"])
+    assert exc_info.value.code == 2
+    assert "--provider gemini" in capsys.readouterr().err
 
 
 def _passes(offer: MatchingOffer, text: str, prefs: Preferences) -> bool:

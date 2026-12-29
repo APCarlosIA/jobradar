@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 import httpx
 import uvicorn
@@ -134,10 +135,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     eval_parser.add_argument("--out", default="", help="Ruta opcional donde guardar el informe en Markdown")
 
-    args = parser.parse_args(argv)
-    if args.command == "eval":
-        from pathlib import Path
+    matching_parser = sub.add_parser("eval-matching", help="Evalúa el matching en perfiles ficticios sin red")
+    matching_parser.add_argument("--out", type=Path, metavar="RUTA", help="Ruta opcional donde guardar el informe en Markdown")
 
+    args = parser.parse_args(argv)
+    if args.command == "eval-matching":
+        from jobradar.evals.matching import format_matching_markdown, load_matching_suite, run_matching_evaluation
+        from jobradar.evals.runner import DeterministicHeuristicProvider
+
+        md = format_matching_markdown(run_matching_evaluation(load_matching_suite(), DeterministicHeuristicProvider()))
+        if args.out:
+            args.out.write_text(md, encoding="utf-8")
+        print(md, end="")
+        return 0
+    if args.command == "eval":
         from jobradar.evals.runner import DeterministicHeuristicProvider, format_eval_markdown, run_evaluation
         from jobradar.scoring.providers import get_provider
         from jobradar.scoring.providers.base import ProviderError
