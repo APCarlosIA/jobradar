@@ -87,6 +87,7 @@ class AnonymizeConfig(BaseModel):
 class Preferences(BaseModel):
     seniority: str = "Según la experiencia del CV"
     target_roles: list[str] = Field(default_factory=list)
+    role_aliases: list[str] = Field(default_factory=list)
     locations: LocationsConfig = Field(default_factory=LocationsConfig)
     salary: SalaryConfig = Field(default_factory=SalaryConfig)
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
@@ -99,10 +100,17 @@ class Preferences(BaseModel):
     anonymize: AnonymizeConfig = Field(default_factory=AnonymizeConfig)
     rubric: RubricConfig = Field(default_factory=RubricConfig)
 
-    @field_validator("target_roles")
+    @field_validator("target_roles", "role_aliases")
     @classmethod
     def drop_roles_without_text(cls, roles: list[str]) -> list[str]:
         return [role for role in roles if any(ch.isalnum() for ch in role)]
+
+    def all_target_roles(self) -> list[str]:
+        """Puestos y variantes para el filtrado local, en orden de preferencia."""
+        unique: dict[str, str] = {}
+        for role in (*self.target_roles, *self.role_aliases):
+            unique.setdefault(role.strip().casefold(), role)
+        return list(unique.values())
 
 
 def role_alternatives(role: str) -> list[str]:

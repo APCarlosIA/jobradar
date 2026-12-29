@@ -108,6 +108,37 @@ def test_matching_suite_has_required_scenarios() -> None:
             assert "aplicar" not in offers[scenario].excerpt.expected_verdicts
 
 
+@pytest.mark.parametrize(
+    ("profile_id", "alias", "recovered"),
+    [
+        ("administracion", "Auxiliar de oficina", {3, 4}),
+        ("logistica", "Jefe de tráfico y expediciones", {9, 10}),
+        ("software", "Programador/a Python", {19, 20}),
+    ],
+)
+def test_role_aliases_recover_only_the_missed_qualified_offers(profile_id, alias, recovered) -> None:
+    profile = next(p for p in load_matching_suite().profiles if p.id == profile_id)
+    original = profile.preferences
+    with_alias = Preferences.model_validate({**original.model_dump(), "role_aliases": [alias]})
+    changed = {}
+
+    for length in ("full", "excerpt"):
+        qualified = rejected_before = rejected_after = 0
+        for offer in profile.offers:
+            variant = getattr(offer, length)
+            before = _passes(offer, variant.description, original)
+            after = _passes(offer, variant.description, with_alias)
+            if offer.qualified_on_full_text:
+                qualified += 1
+                rejected_before += not before
+                rejected_after += not after
+            if before != after:
+                changed[variant.id] = (before, after)
+        assert (rejected_before, rejected_after, qualified) == (1, 0, 2)
+
+    assert changed == dict.fromkeys(recovered, (False, True))
+
+
 def _duplicate_id(data: dict) -> None:
     data["profiles"][1]["offers"][0]["full"]["id"] = data["profiles"][0]["offers"][0]["full"]["id"]
 

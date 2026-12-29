@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, UTC
 
+import pytest
+
 from jobradar.models import Job
 from jobradar.profile.preferences import Preferences
 from jobradar.profile.regions import regions_for
-from jobradar.scoring.prefilter import evaluate_prefilter
+from jobradar.scoring.prefilter import compute_prefilter_prefs_hash, evaluate_prefilter
 
 
 def _ai_prefs(**kwargs) -> Preferences:
@@ -31,6 +33,57 @@ def _make_job(**kwargs) -> Job:
     }
     defaults.update(kwargs)
     return Job(**defaults)
+
+
+def test_prefilter_accepts_an_explicit_role_alias() -> None:
+    prefs = Preferences(target_roles=["Administrativo"], role_aliases=["Auxiliar de oficina"])
+    job = _make_job(title="Auxiliar de oficina", description="Gestión de archivos.")
+
+    assert evaluate_prefilter(job, prefs) == (True, None)
+
+
+@pytest.mark.parametrize(
+    ("job_changes", "reason_fragment"),
+    [
+        ({"title": "Director de Auxiliar de oficina"}, "Nivel de mando"),
+        ({"location": "Remote - US Only"}, "Ubicación"),
+        ({"location": "Valencia", "remote_type": "onsite"}, "modalidad onsite"),
+        ({"description": "Requiere turnos nocturnos."}, "Dealbreaker detectado"),
+        ({"company": "BodyShop Corp"}, "blacklist"),
+        ({"posted_at": datetime.now(UTC) - timedelta(days=31)}, "antigua"),
+        ({"source": "greenhouse", "posted_at": datetime.now(UTC) - timedelta(days=91)}, "antigua"),
+    ],
+)
+def test_prefilter_applies_exclusions_to_role_aliases(job_changes, reason_fragment) -> None:
+    prefs = Preferences(
+        target_roles=["Administrativo"],
+        role_aliases=["Auxiliar de oficina"],
+        locations={"allowed_cities": ["Valencia"], "remote_min_preference": "remote"},
+        dealbreakers=["turnos nocturnos"],
+        blacklist_companies=["BodyShop Corp"],
+    )
+    job = _make_job(**({"title": "Auxiliar de oficina", "description": "Gestión de archivos."} | job_changes))
+
+    passed, reason = evaluate_prefilter(job, prefs)
+
+    assert passed is False
+    assert reason_fragment in (reason or "")
+
+
+def test_ai_alias_enables_ai_title_exclusions() -> None:
+    prefs = Preferences(target_roles=["Administrativo"], role_aliases=["AI Engineer"])
+
+    assert evaluate_prefilter(_make_job(), prefs) == (True, None)
+    passed, reason = evaluate_prefilter(_make_job(title="Staff AI Engineer"), prefs)
+    assert passed is False
+    assert "título" in (reason or "")
+
+
+def test_prefilter_hash_changes_when_role_alias_changes() -> None:
+    original = Preferences(target_roles=["Administrativo"])
+    updated = Preferences(target_roles=["Administrativo"], role_aliases=["Auxiliar de oficina"])
+
+    assert compute_prefilter_prefs_hash(original) != compute_prefilter_prefs_hash(updated)
 
 
 def test_prefilter_rejects_blacklisted_company() -> None:

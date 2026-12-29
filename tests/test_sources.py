@@ -761,6 +761,22 @@ def test_castilla_y_leon_keeps_only_matching_offers(monkeypatch) -> None:
     assert 'search(titulo,"Administrativo A")' in sent[0]["where"] and "fecha_publicacion>=" in sent[0]["where"]
 
 
+def test_castilla_y_leon_matches_aliases_only_after_download(monkeypatch) -> None:
+    _regional_prefs(
+        "target_roles: [Administrativo]\nrole_aliases: [Auxiliar de oficina]\nlocations: {allowed_cities: [León]}\n"
+    )
+    sent = _serve(monkeypatch, json={"results": [{
+        "identificador": "1", "titulo": "Auxiliar de oficina", "localidad_asset0": "León", "provincia": "León",
+        "fecha_publicacion": _TODAY.strftime("%Y-%m-%d"), "descripcion": "Gestión de archivos.",
+        "enlace_al_contenido": "https://empleo.jcyl.es/1",
+    }]})
+
+    jobs = CastillaLeonSource().fetch()
+
+    assert [query["where"].split(" and ", 1)[0] for query in sent] == ['search(titulo,"Administrativo")']
+    assert [job.title for job in jobs] == ["Auxiliar de oficina"]
+
+
 def _ecyl_pages(monkeypatch, page) -> list[int]:
     _regional_prefs("target_roles: [Administrativo]\nlocations: {allowed_cities: [León]}\n")
     offsets: list[int] = []
@@ -829,6 +845,38 @@ def test_feina_activa_keeps_only_published_matching_offers(monkeypatch) -> None:
     assert [(j.location, j.company, j.dedup_key) for j in jobs] == [
         ("Palamós, Girona, España", "No indicada", "feinaactiva|FA0")
     ]
+
+
+def test_feina_activa_matches_role_aliases(monkeypatch) -> None:
+    _regional_prefs(
+        "target_roles: [Administrativo]\nrole_aliases: [Auxiliar de oficina]\nlocations: {allowed_cities: [Girona]}\n"
+    )
+    _serve(
+        monkeypatch,
+        text=f"<ofertes><ad><id>FA1</id><title>Auxiliar de oficina</title><content>Gestión de archivos.</content>"
+        f"<date>{_TODAY:%d/%m/%Y}</date><city>PALAMÓS</city><region>GIRONA</region>"
+        "<status>PUBLISHED</status></ad></ofertes>",
+    )
+
+    assert [job.title for job in CataluniaSource().fetch()] == ["Auxiliar de oficina"]
+
+
+def test_hackernews_matches_role_aliases(monkeypatch) -> None:
+    _regional_prefs("target_roles: [Administrativo]\nrole_aliases: [Auxiliar de oficina]\n")
+    responses = {
+        HackerNewsHiringSource.SEARCH_URL: {"hits": [{"objectID": "42"}]},
+        HackerNewsHiringSource.ITEM_URL.format(item_id="42"): {"children": [
+            {"id": 43, "text": "Oficina | Auxiliar de oficina | Remote (EU)<p>Gestión de archivos.</p>"},
+            {"id": 44, "text": "Taller | Soldador | Remote (EU)<p>Tareas de soldadura.</p>"},
+        ]},
+    }
+
+    def get(url, **kwargs):
+        return httpx.Response(200, json=responses[url], request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+
+    assert [job.title for job in HackerNewsHiringSource().fetch()] == ["Auxiliar de oficina"]
 
 
 @pytest.mark.parametrize("source", [CastillaLeonSource, CataluniaSource])

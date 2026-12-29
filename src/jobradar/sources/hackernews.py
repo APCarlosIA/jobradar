@@ -99,7 +99,7 @@ class HackerNewsHiringSource(JobSource):
         if not isinstance(children, list):
             return []
 
-        roles = load_preferences().target_roles
+        roles = load_preferences().all_target_roles()
         ai_rules = targets_ai(roles)
         default_title = "AI / Software Engineer" if ai_rules else "Puesto sin indicar"
         jobs: list[RawJob] = []

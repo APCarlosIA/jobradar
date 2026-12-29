@@ -36,20 +36,21 @@ class RegionalSource(JobSource):
 
     def fetch(self) -> list[RawJob]:
         prefs: Preferences = load_preferences()
-        roles = [text for role in prefs.target_roles for text in role_alternatives(role)]
+        query_roles = [text for role in prefs.target_roles for text in role_alternatives(role)]
         cities = prefs.locations.allowed_cities
-        if not roles or self.region not in regions_for(cities):
+        if not query_roles or self.region not in regions_for(cities):
             return []
+        local_roles = prefs.all_target_roles()
         wanted = {plain_name(name) for city in cities for name in city_aliases(city)}
         since = (datetime.now(UTC) - timedelta(days=prefs.max_age_days or 30)).date()
 
         jobs: dict[str, RawJob] = {}
-        for record in self.records(roles, since):
+        for record in self.records(query_roles, since):
             title, town, province = record["title"].strip(), record["town"].strip(), record["province"].strip()
             posted = parse_datetime(record["posted"])
             if not title or not record["id"] or posted is None or posted.date() < since:
                 continue
-            if not matches_target_role(title, prefs.target_roles):
+            if not matches_target_role(title, local_roles):
                 continue
             if not wanted & {plain_name(town), plain_name(province)}:
                 continue

@@ -55,6 +55,9 @@ def build_batch_scoring_messages(
     want_more = ", ".join(prefs.technologies.want_more) or "herramientas principales de su perfil"
     want_less = ", ".join(prefs.technologies.want_less) or "tareas repetitivas o ajenas a su perfil"
     target_roles = ", ".join(prefs.target_roles) or "No indicados"
+    role_aliases_line = (
+        f"- Variantes de título aceptadas: {', '.join(prefs.role_aliases)}\n" if prefs.role_aliases else ""
+    )
     fav_companies = ", ".join(prefs.favorite_companies) or "Ninguna especificada"
     country = (prefs.locations.country or "país del candidato").strip()
     allowed_cities = ", ".join(
@@ -139,6 +142,7 @@ def build_batch_scoring_messages(
         f"Remoto local={prefs.locations.allow_remote_spain} | Remoto UE={prefs.locations.allow_remote_eu} | "
         f"Modalidad mínima preferida={prefs.locations.remote_min_preference}\n"
         f"- Roles objetivo: {target_roles}\n"
+        f"{role_aliases_line}"
         f"- Skills demostradas: {', '.join(summary.skills) or 'No indicadas'}\n"
         f"- Tecnologías que QUIERE MÁS: {want_more}\n"
         f"- Tecnologías que QUIERE EVITAR (penalizar si el rol es solo esto): {want_less}\n"

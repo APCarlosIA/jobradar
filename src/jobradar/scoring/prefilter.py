@@ -524,7 +524,7 @@ def evaluate_prefilter(job: Job, prefs: Preferences) -> tuple[bool, str | None]:
     if not loc_ok:
         return False, loc_reason
 
-    roles = [role for role in prefs.target_roles if _role_variants(role)]
+    roles = [role for role in prefs.all_target_roles() if _role_variants(role)]
     if not roles:
         return True, None
 
@@ -597,7 +597,7 @@ def compute_prefilter_prefs_hash(prefs: Preferences) -> str:
     import json
 
     payload = {
-        "target_roles": sorted(prefs.target_roles),
+        "target_roles": sorted(prefs.all_target_roles()),
         "locations": prefs.locations.model_dump(),
         "blacklist_companies": sorted(prefs.blacklist_companies),
         "dealbreakers": sorted(prefs.dealbreakers),
