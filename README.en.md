@@ -49,6 +49,8 @@ User data lives in `~/.joboffers` (`0700` directory, `0600` `.env`): profile, SQ
 
 Five sample offers appear on first launch and are removed automatically as soon as a real search imports offers. Scanned image-only PDFs are rejected clearly so an empty profile is never saved.
 
+On **Perfil**, the optional **Variantes de título** field (`role_aliases` in `preferences.yaml`) accepts comma-separated alternative titles. The prefilter and local source filters use them to recognize job offers. External searches, including queries to the Castilla y León API, use only the main target roles (`target_roles`) as job titles.
+
 ## Choosing Your AI Provider
 
 | Option | Cost | Who receives your redacted profile |

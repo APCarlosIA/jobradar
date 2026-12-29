@@ -49,6 +49,8 @@ Tus datos están en `~/.joboffers`: perfil, base de datos y claves. Desinstalar 
 
 Al principio verás cinco ofertas de ejemplo. Desaparecen cuando una búsqueda trae ofertas. Un PDF escaneado no contiene texto: en ese caso, pega el CV.
 
+En **Perfil**, el campo opcional **Variantes de título** (`role_aliases` en `preferences.yaml`) acepta títulos alternativos separados por comas. El prefiltro y los filtros locales de las fuentes los usan para reconocer ofertas. Las consultas a buscadores externos, incluida la API de Castilla y León, solo usan los puestos principales (`target_roles`) como títulos.
+
 ## Elegir la IA
 
 | Opción | Coste | Quién recibe tu perfil |

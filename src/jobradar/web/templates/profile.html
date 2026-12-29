@@ -60,7 +60,8 @@
   <section class="section">
     <h2>Qué buscas</h2>
     <div class="grid gap-4 sm:grid-cols-2">
-      {{ text('target_roles', 'Puestos, separados por comas. Escribe varias formas del mismo: Enfermera, Nurse', prefs.target_roles | join(', '), wide=true, required=true) }}
+      {{ text('target_roles', 'Puestos que buscas, separados por comas', prefs.target_roles | join(', '), wide=true, required=true) }}
+      {{ text('role_aliases', 'Variantes de título (opcional). Escribe varias formas del mismo puesto, separadas por comas. Solo para el prefiltro local. No se envían a buscadores externos.', typed_role_aliases | default(prefs.role_aliases | join(', ')), wide=true) }}
       {{ text('seniority', 'Tu nivel real', '' if prefs.seniority == default_seniority else prefs.seniority, placeholder=default_seniority) }}
       {{ text('favorite_companies', 'Empresas favoritas, separadas por comas', prefs.favorite_companies | join(', ')) }}
       {{ text('want_more', 'Tareas o herramientas que quieres hacer más', prefs.technologies.want_more | join(', '), wide=true) }}

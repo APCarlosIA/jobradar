@@ -692,6 +692,72 @@ def test_profile_onboarding_view_save_cv_upload_and_dashboard_banner(tmp_path, m
     db_mod._SessionLocal = None
 
 
+def test_profile_displays_saved_role_aliases() -> None:
+    preferences = get_settings().profile_dir / "preferences.yaml"
+    preferences.write_text("role_aliases: [Ingeniera de IA, AI Developer]\n", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        response = client.get("/profile")
+
+    assert response.status_code == 200
+    assert re.search(r'<input[^>]*name="role_aliases"[^>]*value="Ingeniera de IA, AI Developer"', response.text)
+
+
+@pytest.mark.parametrize(
+    ("submitted", "expected"),
+    [
+        ("Ingeniera de IA, AI Developer\nEspecialista en IA", ["Ingeniera de IA", "AI Developer", "Especialista en IA"]),
+        ("", []),
+    ],
+    ids=["with-aliases", "empty"],
+)
+def test_profile_saves_role_aliases(submitted: str, expected: list[str]) -> None:
+    profile_dir = get_settings().profile_dir
+    preferences = profile_dir / "preferences.yaml"
+    preferences.write_text("role_aliases: [Alias anterior]\n", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/profile",
+            data={"target_roles": "AI Engineer", "candidate_name": "Test Person", "role_aliases": submitted},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 303
+    assert "role_aliases:" in preferences.read_text(encoding="utf-8")
+    assert load_preferences(profile_dir).role_aliases == expected
+
+
+@pytest.mark.parametrize(
+    ("invalid_fields", "error"),
+    [
+        ({"current_gross_eur": "no es un importe"}, "Esto no parece un sueldo."),
+        ({"w_encaje_tecnico": "50"}, "Los pesos de puntuación deben sumar 100"),
+    ],
+    ids=["invalid-salary", "invalid-weights"],
+)
+def test_profile_preserves_typed_role_aliases_on_validation_error(invalid_fields: dict[str, str], error: str) -> None:
+    profile_dir = get_settings().profile_dir
+    preferences = profile_dir / "preferences.yaml"
+    preferences.write_text("role_aliases: [Alias anterior]\n", encoding="utf-8")
+
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/profile",
+            data={
+                "target_roles": "AI Engineer",
+                "candidate_name": "Test Person",
+                "role_aliases": "Ingeniera de IA,  AI Developer",
+                **invalid_fields,
+            },
+        )
+
+    assert response.status_code == 400
+    assert error in response.text
+    assert re.search(r'<input[^>]*name="role_aliases"[^>]*value="Ingeniera de IA,  AI Developer"', response.text)
+    assert load_preferences(profile_dir).role_aliases == ["Alias anterior"]
+
+
 def test_quick_apply_pack_generates_missing_cover_letter_and_adapted_cv_only(tmp_path, monkeypatch) -> None:
     from jobradar.models import GeneratedDoc
     from jobradar.scoring.providers.base import LLMProvider

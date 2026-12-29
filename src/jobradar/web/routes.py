@@ -1028,6 +1028,7 @@ def profile_save(
     request: Request,
     seniority: str = Form(""),
     target_roles: str = Form(""),
+    role_aliases: str = Form(""),
     country: str = Form(""),
     allowed_cities: str = Form(""),
     allow_remote_spain: str = Form(""),
@@ -1083,7 +1084,7 @@ def profile_save(
             ctx |= sent
         else:
             ctx |= {**sent, "texts_digest": texts_digest}
-        ctx |= {"error_field": field, "typed_salaries": typed_salaries}
+        ctx |= {"error_field": field, "typed_salaries": typed_salaries, "typed_role_aliases": role_aliases}
         return request.app.state.templates.TemplateResponse(request, "profile.html", ctx, status_code=400)
 
     with _profile_lock:
@@ -1100,6 +1101,7 @@ def profile_save(
             updated_prefs = Preferences(
                 seniority=seniority.strip() or Preferences.model_fields["seniority"].default,
                 target_roles=_split_csv_lines(target_roles),
+                role_aliases=_split_csv_lines(role_aliases),
                 locations=LocationsConfig(
                     country=country.strip(),
                     allowed_cities=_split_csv_lines(allowed_cities),
