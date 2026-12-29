@@ -211,6 +211,8 @@ Resultados sobre `ai-backend-mid-es-eu-v1` (20 casos):
 
 ### Evaluación del matching
 
+Cuando un extracto está cortado o le faltan tareas o requisitos esenciales, el prompt de puntuación evita recomendar `aplicar`, registra la falta de información en `riesgos` y limita el encaje técnico a 65. Las descripciones breves que detallan tareas y requisitos se puntúan con normalidad.
+
 ```bash
 uv run python -m jobradar eval-matching --out matching-es-v1.md
 ```

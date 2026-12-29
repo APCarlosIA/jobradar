@@ -1,20 +1,41 @@
-from hashlib import sha256
-
 from jobradar.profile.builder import ProfileSummary
 from jobradar.profile.preferences import Preferences
-from jobradar.scoring.prompts import build_batch_scoring_messages
+from jobradar.scoring.prompts import PROMPT_VERSION, build_batch_scoring_messages
+
+
+def test_scoring_prompt_version_is_v4() -> None:
+    assert PROMPT_VERSION == "v4"
+
+
+def test_scoring_prompt_requires_prudence_when_description_lacks_evidence() -> None:
+    system, _ = build_batch_scoring_messages([], ProfileSummary(profile_hash="h"), Preferences())
+
+    rule = next((line for line in system.splitlines() if "extracto incompleto" in line), "")
+    assert "queda cortada" in rule
+    assert "omite tareas concretas o requisitos esenciales" in rule
+    assert 'NO uses "aplicar"' in rule
+    assert 'usa "guardar" salvo que exista un motivo claro para "descartar"' in rule
+    assert "indícalo explícitamente en `riesgos`" in rule
+    assert "`encaje_tecnico <= 65`" in rule
+    assert "sin asumir requisitos no visibles" in rule
+
+
+def test_scoring_prompt_does_not_penalize_brief_complete_descriptions() -> None:
+    system, _ = build_batch_scoring_messages([], ProfileSummary(profile_hash="h"), Preferences())
+
+    assert "breve pero sí detalla tareas y requisitos concretos" in system
+    assert "evalúala normalmente sin penalizarla por su extensión" in system
 
 
 def test_scoring_messages_are_byte_identical_without_role_aliases() -> None:
+    summary = ProfileSummary(profile_hash="h")
     messages = build_batch_scoring_messages(
-        [], ProfileSummary(profile_hash="h"), Preferences(target_roles=["Administrativo"], role_aliases=[]),
+        [], summary, Preferences(target_roles=["Administrativo"], role_aliases=[]),
     )
+    default_messages = build_batch_scoring_messages([], summary, Preferences(target_roles=["Administrativo"]))
 
-    # Huellas de los dos mensajes antes de incorporar role_aliases.
-    assert tuple(sha256(message.encode("utf-8")).hexdigest() for message in messages) == (
-        "92b726ea22722bdaedfdf4fdb54a1588a17ea61eec988f5693dc7a688952fe89",
-        "6434972c1531c25678144c800c374dc32dd2755610253b8b7c5fa49ad63c876d",
-    )
+    assert messages == default_messages
+    assert "Variantes de título aceptadas:" not in messages[0]
 
 
 def test_scoring_prompt_lists_role_aliases_next_to_target_roles() -> None:

@@ -10,7 +10,7 @@ from jobradar.profile.regions import is_province
 from jobradar.profile.builder import ProfileSummary, format_profile_sections
 from jobradar.profile.preferences import Preferences
 
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 _UNTRUSTED_TAG_RE = re.compile(r"</?\s*untrusted_job_data\s*>", flags=re.IGNORECASE)
 
 
@@ -132,6 +132,12 @@ def build_batch_scoring_messages(
         f'- Si `remoto_flexibilidad <= 20` (no contratan desde {country}/[{allowed_cities}]), si incumple un dealbreaker, o si '
         f'`encaje_tecnico <= 30` ({rubric.seniority_dealbreaker}), `veredicto` DEBE ser "descartar".\n'
         f'- Usa "aplicar" SOLO cuando sea viable geográficamente desde {country}/[{allowed_cities}], alcanzable para su seniority y mejor que su puesto actual.\n'
+        "- Si la descripción es un extracto incompleto, queda cortada (por ejemplo, anuncia requisitos sin detallarlos) "
+        'u omite tareas concretas o requisitos esenciales para valorar el encaje, NO uses "aplicar": '
+        'usa "guardar" salvo que exista un motivo claro para "descartar", indícalo explícitamente en `riesgos` '
+        "y modera la puntuación (`encaje_tecnico <= 65`) sin asumir requisitos no visibles.\n"
+        "- Si la descripción es breve pero sí detalla tareas y requisitos concretos, "
+        "evalúala normalmente sin penalizarla por su extensión.\n"
         f"- Si la oferta no publica salario_min/max, estima un rango realista en EUR (ajustado al mercado {market_region}) "
         "en salario_estimado_min y salario_estimado_max.\n\n"
         "PERFIL DEL CANDIDATO:\n"

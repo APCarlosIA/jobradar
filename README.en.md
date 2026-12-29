@@ -134,6 +134,8 @@ Results on `ai-backend-mid-es-eu-v1` (20 cases):
 
 ### Matching evaluation
 
+When an excerpt is cut off or omits essential duties or requirements, the scoring prompt rules out an `aplicar` recommendation, records the missing information in `riesgos`, and caps the technical fit score at 65. Brief descriptions that detail duties and requirements are scored as usual.
+
 ```bash
 uv run python -m jobradar eval-matching --out matching-es-v1.md
 ```
