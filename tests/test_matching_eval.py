@@ -8,10 +8,13 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from jobradar.evals.matching import DEFAULT_SUITE_PATH, MatchingOffer, load_matching_suite
-from jobradar.models import Job
+from jobradar.evals import matching
+from jobradar.evals.matching import DEFAULT_SUITE_PATH, MatchingOffer, MatchingSuite, load_matching_suite
+from jobradar.evals.runner import VerdictType
+from jobradar.models import Job, JobScoreOutput, SubScoresSchema
 from jobradar.profile.preferences import GENDER_MARK_RE, Preferences, role_alternatives
 from jobradar.scoring.prefilter import evaluate_prefilter
+from jobradar.scoring.providers.base import InvalidReplyError, LLMProvider
 
 SCENARIOS = {"alineada", "extracto_ambiguo", "incompatible_filtro", "requisito_excluyente"}
 
@@ -114,3 +117,140 @@ def test_matching_suite_rejects_invalid_pair(tmp_path, mutate, message) -> None:
 
     with pytest.raises(ValidationError, match=message):
         load_matching_suite(path)
+
+
+class StubMatchingProvider(LLMProvider):
+    name = "stub"
+
+    def __init__(self, replies: dict[int, tuple[int, VerdictType]]) -> None:
+        self.replies = replies
+        self.batches: list[list[int]] = []
+
+    def score_batch(self, prompt: str) -> list[JobScoreOutput]:
+        data = prompt.split("<untrusted_job_data>\n", 1)[1].split("\n</untrusted_job_data>", 1)[0]
+        ids = [row["job_id"] for row in json.loads(data)]
+        self.batches.append(ids)
+        outputs = []
+        for case_id in ids:
+            if case_id not in self.replies:
+                continue
+            score, verdict = self.replies[case_id]
+            outputs.append(
+                JobScoreOutput(
+                    job_id=case_id,
+                    score_total=100.0,
+                    subpuntuaciones=SubScoresSchema(
+                        encaje_tecnico=score,
+                        codigo_agentes=score,
+                        salario_vs_actual=score,
+                        remoto_flexibilidad=score,
+                        crecimiento_producto=score,
+                    ),
+                    veredicto=verdict,
+                    comparacion_actual="Respuesta sintética.",
+                )
+            )
+        if not outputs:
+            raise InvalidReplyError("Lote sintético sin respuesta válida.")
+        return outputs
+
+    def generate_text(self, prompt: str) -> str:
+        raise AssertionError("El evaluador solo debe pedir puntuaciones")
+
+
+def _one_profile_suite() -> MatchingSuite:
+    suite = load_matching_suite()
+    suite.profiles = suite.profiles[:1]
+    return suite
+
+
+def test_matching_measures_prefilter_and_unjustified_recommendations() -> None:
+    suite = _one_profile_suite()
+    provider = StubMatchingProvider({1: (0, "aplicar"), 7: (70, "aplicar"), 8: (70, "aplicar")})
+
+    report = matching.run_matching_evaluation(suite, provider)
+
+    assert provider.batches == [[1, 7], [2, 8]]
+    full, excerpt = report.groups
+    assert (full.profile_id, full.length) == ("administracion", "full")
+    assert (excerpt.profile_id, excerpt.length) == ("administracion", "excerpt")
+    assert full.qualified_rejected.model_dump() == {"numerator": 1, "denominator": 2}
+    assert full.prefilter_accuracy.model_dump() == {"numerator": 3, "denominator": 4}
+    assert full.verdict_accuracy.model_dump() == {"numerator": 1, "denominator": 2}
+    assert full.unjustified_recommendations.model_dump() == {"numerator": 1, "denominator": 2}
+    assert excerpt.verdict_accuracy.model_dump() == {"numerator": 0, "denominator": 1}
+    assert excerpt.unjustified_recommendations.model_dump() == {"numerator": 1, "denominator": 1}
+    assert excerpt.scoring_coverage.model_dump() == {"numerator": 1, "denominator": 2}
+    admitted, lost, rejected, _unjustified = full.outcomes
+    assert admitted.score == 0.0
+    assert (lost.case_id, lost.pair_id, lost.qualified_on_full_text) == (3, "adm-oficina", True)
+    assert not lost.prefilter_passed and not lost.prefilter_matches_label and lost.prefilter_reason
+    assert not rejected.prefilter_passed and rejected.prefilter_matches_label
+    assert rejected.prefilter_reason and rejected.verdict is None and rejected.score is None
+
+
+def test_matching_excludes_unscored_from_order() -> None:
+    suite = _one_profile_suite()
+    profile = suite.profiles[0]
+    aligned = profile.offers[0]
+    for offer in profile.offers:
+        offer.title = aligned.title
+        offer.location = aligned.location
+        offer.remote_type = aligned.remote_type
+    profile.offers.reverse()
+    replies: dict[int, tuple[int, VerdictType]] = {
+        1: (80, "guardar"),
+        2: (50, "guardar"),
+        3: (60, "guardar"),
+        4: (70, "guardar"),
+        5: (60, "guardar"),
+        6: (70, "guardar"),
+        7: (0, "guardar"),
+    }
+
+    report = matching.run_matching_evaluation(suite, StubMatchingProvider(replies))
+
+    ordering = report.ordering[0]
+    assert ordering.inversions.model_dump() == {"numerator": 2, "denominator": 3}
+    assert ordering.tie_transitions.model_dump() == {"numerator": 0, "denominator": 3}
+    assert [(change.pair_id, change.delta) for change in ordering.score_changes] == [
+        ("adm-facturacion", -30.0),
+        ("adm-oficina", 10.0),
+        ("adm-bilbao", 10.0),
+    ]
+    assert [outcome.case_id for outcome in report.groups[1].outcomes] == [2, 4, 6, 8]
+    missing = report.groups[1].outcomes[-1]
+    assert missing.prefilter_passed and missing.verdict is None and missing.score is None
+
+    replies[6] = (65, "guardar")
+    replies[8] = (0, "guardar")
+    ordering = matching.run_matching_evaluation(suite, StubMatchingProvider(replies)).ordering[0]
+
+    assert ordering.inversions.model_dump() == {"numerator": 2, "denominator": 6}
+    assert ordering.tie_transitions.model_dump() == {"numerator": 1, "denominator": 6}
+    assert ordering.score_changes[-1].delta == 0.0
+
+
+def test_matching_reports_empty_groups() -> None:
+    suite = _one_profile_suite()
+    profile = suite.profiles[0]
+    provider = StubMatchingProvider({})
+
+    report = matching.run_matching_evaluation(suite, provider)
+
+    assert provider.batches == [[1, 7], [2, 8]]
+    for group in report.groups:
+        assert group.scoring_coverage.model_dump() == {"numerator": 0, "denominator": 2}
+        assert group.verdict_accuracy.model_dump() == {"numerator": 0, "denominator": 0}
+        assert group.unjustified_recommendations.model_dump() == {"numerator": 0, "denominator": 0}
+    markdown = matching.format_matching_markdown(report)
+    assert "0/2" in markdown and "no disponible" in markdown and "0/0" not in markdown
+
+    profile.preferences.target_roles = ["Ceramista"]
+    provider = StubMatchingProvider({})
+    report = matching.run_matching_evaluation(suite, provider)
+
+    assert provider.batches == []
+    assert all(group.scoring_coverage.denominator == 0 for group in report.groups)
+    assert report.ordering[0].inversions.denominator == 0
+    assert "no disponible" in matching.format_matching_markdown(report)
